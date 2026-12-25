@@ -9,44 +9,45 @@ const connectionHelp = "If reconnection keeps failing, ask the user to open Sett
 
 // mcpInstructions is sent once at initialize; keep it within 150 words.
 const mcpInstructions = "DroidPod drives a real Android phone. " +
-	"Inputs return `outcome`: `sent` (once), `not_sent` (fix `error_code`/`hint`, retry) or `unknown` (check screen or `phone_status.last_actions`, never blindly resend). " +
+	"Inputs return `outcome`: `sent` (once), `not_sent` (requested input unsent, focus may change, check `error_code`/`hint` on failure) or `unknown` (check screen or `phone_status.last_actions`, never blindly resend). " +
 	"Trees list `[node_id] Class \"text\" #res_id flags [l,t,r,b]`; inputs already return the settled tree (`return_tree:false` skips it; `settle:\"fast\"|\"none\"` speeds up rapid steps). " +
 	"`node_id` is valid only for the latest tree (`stale_node` otherwise). " +
 	"Selectors use `{text,desc,hint,text_regex,res_id,class,editable,clickable,within,index}` (nested under `target` in `phone_type`, optional `target` alias in `phone_click`); unknown/conflicting args fail with `invalid_args`. " +
 	"Prefer `phone_wait` over polling, `phone_read_list` for lists, `phone_reply_notification` with a unique `operation_id`, and `phone_script`/`phone_run_script` for multi-step flows (on `approval_url`, share link and retry with `approval_id`). " +
-	"Once done with the screen, call `phone_release`. " + connectionHelp
+	"Finish with `phone_release`. " + connectionHelp
 
 type toolSpec struct {
 	action   string
 	mutating bool
 	screen   screenUse
-	// local tools run in tsfunnel (the script tools) instead of being one
-	// phone action. Their steps are checked one by one, so they are listed
-	// for read-only tokens too.
+	// Local tools run in tsfunnel. Script steps check their own scopes.
+	// An invitation requires control scope but sends no input.
 	local bool
 }
 
 var toolActions = map[string]toolSpec{
-	"phone_status":             {"status", false, screenNone, false},
-	"phone_get_tree":           {"get_tree", false, screenRead, false},
-	"phone_screenshot":         {"screenshot", false, screenRead, false},
-	"phone_wait":               {"wait", false, screenRead, false},
-	"phone_list_apps":          {"list_apps", false, screenNone, false},
-	"phone_notifications":      {"get_notifications", false, screenNone, false},
-	"phone_click":              {"click", true, screenControl, false},
-	"phone_clipboard":          {"clipboard", true, screenControl, false},
-	"phone_files":              {"files", true, screenNone, false},
-	"phone_type":               {"type", true, screenControl, false},
-	"phone_scroll":             {"scroll", true, screenControl, false},
-	"phone_drag":               {"drag", true, screenControl, false},
-	"phone_pinch":              {"pinch", true, screenControl, false},
-	"phone_key":                {"key", true, screenControl, false},
-	"phone_global_action":      {"global_action", true, screenControl, false},
-	"phone_open_app":           {"open_app", true, screenControl, false},
-	"phone_open_url":           {"open_url", true, screenControl, false},
-	"phone_release":            {"release", false, screenNone, false},
-	"phone_reply_notification": {"reply_notification", true, screenNone, false},
-	"phone_read_list":          {"read_list", true, screenControl, false},
+	"phone_request_control":     {"", true, screenNone, true},
+	"phone_status":              {"status", false, screenNone, false},
+	"phone_get_tree":            {"get_tree", false, screenRead, false},
+	"phone_screenshot":          {"screenshot", false, screenRead, false},
+	"phone_wait":                {"wait", false, screenRead, false},
+	"phone_list_apps":           {"list_apps", false, screenNone, false},
+	"phone_notifications":       {"get_notifications", false, screenNone, false},
+	"phone_click":               {"click", true, screenControl, false},
+	"phone_clipboard":           {"clipboard", true, screenControl, false},
+	"phone_files":               {"files", true, screenNone, false},
+	"phone_type":                {"type", true, screenControl, false},
+	"phone_scroll":              {"scroll", true, screenControl, false},
+	"phone_drag":                {"drag", true, screenControl, false},
+	"phone_pinch":               {"pinch", true, screenControl, false},
+	"phone_key":                 {"key", true, screenControl, false},
+	"phone_global_action":       {"global_action", true, screenControl, false},
+	"phone_open_app":            {"open_app", true, screenControl, false},
+	"phone_open_url":            {"open_url", true, screenControl, false},
+	"phone_release":             {"release", false, screenNone, false},
+	"phone_notification_action": {"notification_action", true, screenControl, false},
+	"phone_reply_notification":  {"reply_notification", true, screenNone, false},
+	"phone_read_list":           {"read_list", true, screenControl, false},
 	// Touches no screen itself, but ends with a restart: whoever is using the
 	// phone holds the lease and keeps others from pulling it away.
 	"phone_update":     {"update", true, screenControl, false},
@@ -188,8 +189,13 @@ func inputTargetProp() map[string]any {
 
 var mcpTools = []map[string]any{
 	{
+		"name":        "phone_request_control",
+		"description": "Ask the owner to take control for a manual step. The URL alone grants no access. " + takeInvitation,
+		"inputSchema": schema(nil, map[string]any{}),
+	},
+	{
 		"name":        "phone_status",
-		"description": "Phone & service state (screen/lock/IME/foreground/windows/issues/guard/lease/scripts/last_actions). Check last_actions after `unknown` before retrying. " + connectionHelp,
+		"description": "During Take Control, only owner_control is reported. Otherwise phone & service state (screen/lock/IME/foreground/windows/issues/guard/lease/scripts/last_actions). Check last_actions after `unknown` before retrying. " + connectionHelp,
 		"inputSchema": schema(nil, map[string]any{}),
 	},
 	{
@@ -358,7 +364,7 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "phone_key",
-		"description": "Send special key (Android 13+; on Android 9–12 enter and backspace only): editor keys need an active non-password editor; dpad_* navigates editor or app focus. Refused on passwords/guards. On Android 9–12, backspace answers sent_count as the number of code points removed, 0 when nothing is before the cursor, and caret_restored: false if the text was removed but the cursor could not be moved back; a field with text and no usable cursor answers unknown_selection.",
+		"description": "Android 9–10 supports only backspace. Android 11–12 adds one enter if the field offers ACTION_IME_ENTER. Android 13+ supports all listed keys. Editor keys need an active non-password editor. dpad_* navigates editor or app focus. Guards apply. On Android 9–12, backspace reports deleted code points in sent_count (0 for no deletion). caret_restored:false means deletion succeeded but cursor restoration failed. Text without a usable cursor returns unknown_selection.",
 		"inputSchema": schema([]string{"key"}, map[string]any{
 			"key":         enumProp("", "enter", "backspace", "delete", "tab", "escape", "move_home", "move_end", "page_up", "page_down", "select_all", "dpad_up", "dpad_down", "dpad_left", "dpad_right", "dpad_center"),
 			"repeat":      bounded(1, 20, 1, "select_all cannot repeat."),
@@ -405,7 +411,7 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "phone_open_app",
-		"description": "Launch app by package or display name, wait until it is in front (launched) and return its settled tree, so no phone_wait or phone_get_tree is needed after it. Refuses device_locked, ambiguous_app, blocked_app.",
+		"description": "Launch by package or display name. With Accessibility, launched reports whether the app reached the foreground before settling. Check the returned tree for the final screen. Refuses device_locked, ambiguous_app, blocked_app.",
 		"inputSchema": schema([]string{"app"}, map[string]any{
 			"app":         nonblank(""),
 			"timeout_ms":  bounded(0, 10000, 8000, "Foreground wait in ms. Zero checks immediately."),
@@ -415,7 +421,7 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "phone_open_url",
-		"description": "Open http(s) URL and return the settled tree. If the link ends in an app, pass wait_package: it may pass through a browser first, and the call then waits for that app (launched), so no phone_wait or phone_get_tree is needed after it. App schemes need allow_deep_link:true; intent:/file:/content: and DroidPod's own host are refused.",
+		"description": "Open an HTTP(S) URL. For redirects, pass the final app as wait_package. With Accessibility, this adds launched, checked after any settling. Without wait_package, launched is omitted and the returned tree may show the browser. App schemes need allow_deep_link:true; intent:/file:/content: and DroidPod's own host are refused.",
 		"inputSchema": schema([]string{"url"}, map[string]any{
 			"url":             nonblank(""),
 			"allow_deep_link": withDefault(prop("boolean", ""), false),
@@ -432,11 +438,18 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "phone_notifications",
-		"description": "Recent notifications (works screen-off; omits Sensitive App Guard apps). Replyable items carry reply_key.",
+		"description": "Recent notifications (works screen-off; omits Sensitive App Guard apps). Replyable items carry reply_key. Active items can offer actions[] with title, index and a single-use action_key for phone_notification_action.",
 		"inputSchema": schema(nil, map[string]any{
 			"package_filter": prop("string", ""),
 			"limit":          bounded(1, 100, 30, ""),
 			"only_replyable": withDefault(prop("boolean", ""), false),
+		}),
+	},
+	{
+		"name":        "phone_notification_action",
+		"description": "Send one authorized notification button without opening the shade. May open an app. Requires phone:control, the screen lease, accessibility and an unlocked, lit screen. sent means dispatched, not app success. On stale keys re-read and verify. On unknown check last_actions and app state before any new action.",
+		"inputSchema": schema([]string{"action_key"}, map[string]any{
+			"action_key": nonblank("Copy the chosen button's single-use action_key from this client's phone_notifications. Repeat the same key only to check an earlier attempt."),
 		}),
 	},
 	{
@@ -473,7 +486,7 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "phone_script",
-		"description": "Run sync JS (ES5.1+, no async) in one call; `return` sets result. Globals: status, read (unwrapped JSON nodes[].node_id), find, readField, click, type (selector in target), scroll, drag, pinch, key, wait (return_tree:false; throws wait_timeout), globalAction, openApp, openUrl, apps, notifications, replyNotification, readList, sleep, log/console.log, output, args. Pass settle:\"fast\"|\"none\" for faster steps. Non-fatal errors throw catchable Error; timeout, pause, unknown outcome, owner stop, and guards abort immediately. `outcome` tracks inputs only (not_sent on read-only success). On approval_url, share link and retry with approval_id. Use plain JS options. Stop if a target value is undefined.",
+		"description": "Run sync JS (ES5.1+, no async) in one call; `return` sets result. Globals: status, read (unwrapped JSON nodes[].node_id), find, readField, click, type (selector in target), scroll, drag, pinch, key, wait (return_tree:false; throws wait_timeout), globalAction, openApp, openUrl, apps, notifications, notificationAction, replyNotification, readList, sleep, log/console.log, output, args. Pass settle:\"fast\"|\"none\" for faster steps. Non-fatal errors throw catchable Error; timeout, pause, unknown outcome, owner stop, and guards abort immediately. `outcome` tracks inputs only (not_sent on read-only success). On approval_url, share link and retry with approval_id. Use plain JS options. Stop if a target value is undefined.",
 		"inputSchema": schema([]string{"code"}, map[string]any{
 			"code":        scriptCodeProp,
 			"args":        scriptArgsProp,

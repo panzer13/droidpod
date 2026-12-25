@@ -10,9 +10,8 @@ A spare phone is strongly recommended; see [Security and privacy](security.md).
 
 ### 1. Install the APK
 
-> **Upgrading from v0.5.0?** Install v0.6.0 or later for security fixes.
-
-Choose the APK for your Android system from [Releases](https://github.com/HyunSeob/droidpod/releases).
+Choose the APK for your Android system from the [latest release](https://github.com/HyunSeob/droidpod/releases/latest).
+Only the latest release receives security fixes.
 
 - 64-bit ARM (`arm64-v8a`, most phones) — `droidpod-<version>.apk`
 - 32-bit ARM (`armeabi-v7a`) — `droidpod-<version>-armeabi-v7a.apk`
@@ -46,32 +45,38 @@ The first-run setup flow walks through five checks one step at a time and moves 
 
 ### 4. Sign in to Tailscale and enable Funnel (once per tailnet)
 
-Tap **Open Tailscale Login** and add the phone to your tailnet. Then, in the
-[Tailscale admin console](https://login.tailscale.com/admin):
+If all clients run inside your tailnet, choose **Settings → Network → Tailnet Only**
+and skip step 3 below. Tap **Open Tailscale Login** to add the phone to your tailnet.
+In the [Tailscale admin console](https://login.tailscale.com/admin):
 
 1. **DNS → MagicDNS:** enable it.
 2. **DNS → HTTPS Certificates:** enable them.
-3. **Access controls:** allow Funnel for the phone by adding a node attribute to the policy file:
+3. **Public Funnel only.** In **Access controls**, add the Funnel attribute to the existing policy.
+   This example covers all members. Merge the rule into the existing `nodeAttrs` list and
+   restrict the target as appropriate. Keep your other policy rules intact.
 
    ```json
-   "nodeAttrs": [
-     { "target": ["autogroup:member"], "attr": ["funnel"] }
-   ]
+   {
+     "nodeAttrs": [
+       { "target": ["autogroup:member"], "attr": ["funnel"] }
+     ]
+   }
    ```
 
-While something is missing the app shows **FUNNEL SETUP** with a button that opens the right page.
-When everything is in place the badge turns **LIVE** and the MCP URL appears. The first certificate can
-take a minute.
+If setup stalls, tap **Configure** on the Home banner or use the setup checklist:
 
-Step 3 is only needed for the default **Public Funnel** mode. If the clients you use all run on devices of
-your own tailnet, switch to **Tailnet Only** instead and skip it; see
-[Network mode](#network-mode-public-funnel-or-tailnet-only).
+| [Network mode](#network-mode-public-funnel-or-tailnet-only) | Home banner | Checklist button |
+| --- | --- | --- |
+| Public Funnel | Funnel setup required | **Open Funnel Settings** |
+| Tailnet Only | HTTPS setup required | **Open DNS Settings** |
+
+Wait for **Live** and the MCP URL. The first certificate can take a minute.
 
 ### 5. Connect a client
 
 Before pairing, open **Home → Protected apps** and select any apps the agent should never access.
-A new install starts with an empty list even when the guard is on. On upgrade, review the rules
-copied from the previous version under **Protected apps**.
+New installs start with an empty list. Review the [guard rules](security.md#sensitive-app-guard)
+after upgrading or moving to another phone.
 
 On your computer, open [Connect your agent](https://hyunseob.github.io/droidpod/install.html#connect).
 Once Live, read **Device** and **Tailnet** under **MCP URL** on your phone. Match both names on
@@ -89,9 +94,10 @@ is unavailable, add the **MCP URL** from the app as a remote MCP server (often c
 Menu names move around between app versions; look for "connector" or "remote MCP server".
 
 The client opens DroidPod's consent page in your browser. Type the **6-digit pairing code** shown in the
-app and tap **Approve and connect**. No separate DroidPod account or password is needed.
+app only after checking the HTTPS host and requested permissions. Tap **Approve and connect**.
+No separate DroidPod account or password is needed.
 
-#### Connecting without a localhost callback (v0.7.0+)
+#### Connecting without a localhost callback
 
 Pickle has no custom MCP connector menu, so it may refuse on the first try if it looks only for
 one. Ask it to use its shell or HTTP tool (`curl` or Python) to send HTTPS requests directly, save
@@ -106,13 +112,15 @@ and retain credentials can follow the [Device Flow instructions](agent-setup.md#
 A built-in connector must implement this grant to use it.
 
 Open the verification link on the same HTTPS host as the phone’s MCP URL. Match the request code
-(e.g. `ABCD-EFGH-JKLM`) against the one your agent shows. Review the permissions and enter the
-**six-digit phone code** only on that page. Decline unexpected requests. Return to the agent after
-approval. It checks for a token every five seconds and has ten minutes to finish. No local callback
-is needed. If a client omits `scope` in Device Flow, the server defaults to read-only (`phone:read`).
-Clients requesting `phone:read phone:control` let you approve full access or narrow it to read-only
-on the consent page (older releases up to v0.7.1 do not show this selector; request `phone:read`
-directly or update DroidPod if you want read-only access).
+(e.g. `ABCD-EFGH-JKLM`) against the one your agent shows. Decline unexpected requests.
+
+Review permissions before entering the **six-digit phone code**. Device Flow defaults to
+`phone:read` when `scope` is omitted. You can narrow `phone:read phone:control` to read-only.
+If you want read-only access but the page offers only control, decline. Ask the client to
+request `phone:read` alone or update DroidPod before pairing again.
+
+Enter the phone code only on the verified page. After approval, return to the agent.
+It checks for a token every five seconds for up to ten minutes. No local callback is needed.
 
 ### 6. Verify the connection
 
@@ -127,29 +135,15 @@ devices and open a lock screen that needs no PIN, but you must enter a PIN, patt
 yourself. With control access, unlock the phone and ask
 *"Open Calculator on my phone, calculate 123 × 456 and read back the result."* Expect **56,088**.
 
-Once everything works, consider starring [DroidPod on GitHub](https://github.com/HyunSeob/droidpod) if you find it useful.
+## Next steps
 
-### If setup stalls
-
-- **“This client is not registered with DroidPod.”** The phone did not recognize the connector’s
-  client ID. This check happens before the pairing code is checked. Compare the connector’s MCP URL
-  with the current one on the phone, including any hostname suffix. Remove the existing connection from
-  the client and add the URL again to start a new registration. If it still fails, report the client
-  and app versions and the exact error text, not the consent URL, pairing code or tokens.
-- **“Could not pick an IPv6 address: no IP available.”** Check whether the phone appeared in the
-  Tailscale admin console. If not, retry sign-in before changing any Funnel settings. If the error
-  persists, open **Settings → Network → Reset** in DroidPod to clear local Tailscale sign-in state
-  and cached certificates without clearing Android permissions, paired clients, saved scripts or
-  recent activity (if the device
-  already appears in the Tailscale admin console, remove it there first to avoid a `-1` hostname
-  suffix). Avoid Android’s **Clear storage**, which also revokes Accessibility and Notification
-  access.
-- **Paired but missing access.** Pairing does not grant Android permissions. The first-run setup
-  checklist stays visible until all five checks are ready (unless you choose **Continue without
-  all permissions** once Tailscale is live), and any missing permissions stay listed on the **Home**
-  tab and under **Settings → System checks**. In particular, **Notifications** and **Notification
-  access** are different settings. After restoring the permissions you need, ask the paired client
-  to run `phone_status` again.
+- <a id="take-control"></a>[Take Control](take-control.md) to finish a step yourself from a personal browser.
+- <a id="if-setup-stalls"></a>[Fix setup or pairing problems](troubleshooting.md#if-setup-stalls).
+- <a id="connection-diagnostics"></a>For a lost connection, check [connection diagnostics](troubleshooting.md#connection-diagnostics)
+  before restarting. See also <a id="accessibility-disconnects"></a>[Accessibility disconnects](troubleshooting.md#accessibility-disconnects)
+  and <a id="diagnosing-tls-delays"></a>[TLS delays](troubleshooting.md#diagnosing-tls-delays).
+- <a id="tested-on"></a>Check [device compatibility](troubleshooting.md#device-compatibility)
+  and <a id="known-limitations"></a>[known limitations](troubleshooting.md#known-limitations).
 
 ## Network mode: Public Funnel or Tailnet Only
 
@@ -171,76 +165,6 @@ Tailnet Only mode: it is not a device of your tailnet.
 The hostname still appears in public Certificate Transparency logs in both modes, because the certificate
 is a public one.
 
-### Connection diagnostics
-
-If a client cannot reconnect after an update, open **Settings → Network → Connection diagnostics**
-on the phone before restarting anything. Leave the screen open, retry a read-only request such as
-`phone_status` from the affected client, and allow a few seconds for the next local status poll.
-Compare the client's attempt time with the UTC times on the phone. A dash means no observation.
-
-- **Local control** shows the last sync with the embedded server. **RPC listening** and **Last RPC**
-  describe the opposite direction, from the server to Android. Authenticated file uploads and
-  downloads also count as RPC arrivals. A local port can be open while the
-  two processes cannot communicate. A failed bind or a rejected local connection alone cannot tell
-  you which process owns a port.
-- **Listener ready** records startup on the phone. It cannot confirm that traffic reaches the phone.
-  The sample shows Tailscale health, the last accepted connection, TLS successes and failures
-  (including timeouts), and the latest HTTP and MCP arrivals. Counts cover one server run. If the
-  control link fails, the app labels its saved sample separately. Its timestamp is the last
-  successful observation, even if the counters stayed the same. Check its date and network mode.
-  Tailscale shows **Online** only when the backend is running, the node is online and its key
-  has not expired.
-- **Last MCP request** advances even for a rejected request. Other clients can also move it.
-  An existing connection can carry requests without a new handshake. If the client times out and
-  none of the times change, the phone may never have seen that attempt.
-- **Check Public Funnel** makes a fresh, anonymous HTTPS request to this phone's own `/health`
-  endpoint, with a 15-second budget. It follows no redirects and sends no report. TCP and TLS
-  times are measured from the start of the check. If a stage fails, later times stay blank.
-  The check contributes to accepted connections and TLS counts. Its marked HTTP request is
-  excluded from **Last HTTP**, and it never calls MCP. A success only confirms the route from this
-  phone. DNS, routing and ingress can differ for another device or a cloud connector. A failure
-  can also be local, for example when DNS returns a private address. Tailnet Only has no public check.
-
-**Copy diagnostics** puts the displayed report on the clipboard, marked sensitive. Review it and
-paste it only where you choose. It contains versions, Android API level, times, counts and fixed
-status labels. It omits addresses, personal identifiers, credentials, request and screen contents,
-and raw logs. No diagnostic server receives it. The report is unavailable to MCP, including through
-DroidPod's own screen and clipboard tools.
-
-The app keeps up to 24 recent events and the latest listener sample in private storage across
-updates. Android 11 and later may also supply a previous app exit time and reason. Abrupt exits
-can leave gaps, and older versions cannot supply events they never recorded. Diagnostics do not
-restart the node, change network mode or reset pairing.
-
-### Diagnosing TLS delays
-
-Public Funnel offers HTTP/2 and HTTP/1.1. With HTTP/2 a client can keep the MCP event stream open and
-send commands on the same connection. Both network modes support HTTP/1.1 keep-alive. If you control
-the client, use one HTTP client with a connection pool across calls. A new process per call loses the pool.
-
-With Android debugging available, reproduce the delay and look for the next 30-second summary.
-Only active intervals produce a line. Share only the numeric summary, never the full device log.
-
-```sh
-adb logcat -s DroidPod:I | grep -F '[Transport] tls_ok='
-```
-
-- `http1` and `http2` count requests. `reused` counts every request after the first on a connection,
-  even if the first was in an earlier interval. All clients and routes contribute. A client can open
-  a connection in advance and never send a request, so use `reused / (http1 + http2)` to estimate
-  the share of requests that reused a connection when there is traffic.
-- `tls_ok` counts completed handshakes, including `resumed` sessions on new connections.
-  `tls_avg_ms` and `tls_max_ms` measure successful handshakes from acceptance on the phone.
-  `failed` includes the `timeout` subset. Only errors reported as timeouts on the phone count toward
-  `timeout`. A slow certificate lookup can end in another error even after the socket deadline.
-  `failed_max_ms` measures the longest failed attempt.
-- In Public Funnel mode, `hello_max_ms` measures time from acceptance to processing ClientHello,
-  and `cert_max_ms` measures the certificate lookup. These maxima may come from different connections.
-  Tailnet Only leaves both fields at zero.
-
-Compare these timings with the client's TLS timing. The phone cannot measure delays before it accepts
-a connection. A client can time out before the phone sees an attempt at all.
-
 ## Updating
 
 DroidPod looks for a new release on GitHub once a day. When there is one, a notification and a card on
@@ -260,78 +184,6 @@ An agent with control access hears about the new version too and can install it 
 [`phone_update`](tools.md#updating-droidpod). Two switches under **Settings → Updates** turn off the daily
 check and updates by agents.
 
-**The first version that can do this has to be installed by hand**, over the version you have, like any
-later one if you prefer: download the APK from [Releases](https://github.com/HyunSeob/droidpod/releases) and
-open it. A copy you built yourself is signed with another key and cannot update itself; see
-[Build from source](development.md#build-from-source).
-
-## Tested on
-
-DroidPod has run on devices from Samsung, Xiaomi, Motorola and OnePlus, with Android 10, 13, 15, 16 and 17.
-They include vendor systems (One UI, ColorOS), custom ROMs and a 32-bit phone.
-
-### By the project
-
-| | |
-| --- | --- |
-| **Device** | POCO X3 Pro |
-| **OS** | Android 17 (API 37), AOSP-based crDroid |
-| **How** | Every tool and protection exercised over the public Funnel endpoint with a scripted OAuth 2.0 + MCP client; both network modes switched back and forth; webhook deliveries received and signature-checked on another tailnet device |
-
-Updating from inside the app was also tested on emulators running Android 9, 11 and 16.
-
-### By users
-
-| Device | OS | DroidPod | What was reported |
-| --- | --- | --- | --- |
-| Galaxy S26 | Android 16, One UI 8.0 | v0.7.3 | Setup, HTTPS certificate and Public Funnel on mobile data alone ([#26](https://github.com/HyunSeob/droidpod/issues/26)) |
-| Galaxy S25 series (SM-S936N) | Android 17, One UI | v0.7.18 | Tailnet Only and screen reading. A web page inside a Compose screen came back empty, since fixed in [#49](https://github.com/HyunSeob/droidpod/pull/49) ([#43](https://github.com/HyunSeob/droidpod/issues/43)) |
-| Galaxy S24 Ultra | Not stated | v0.7.1 | Setup and both network modes. Pairing stopped in the client's own connector ([#14](https://github.com/HyunSeob/droidpod/issues/14)) |
-| Galaxy A32 (SM-A325N) | Android 13, One UI 5 | v0.7.19 | Opening apps and links, screen reading, typing, keys, screenshots and scripts over Public Funnel ([#38](https://github.com/HyunSeob/droidpod/issues/38), [#50](https://github.com/HyunSeob/droidpod/issues/50)) |
-| Galaxy Note9 (SM-N960N) | Android 10 | v0.7.17 | Screen reading, taps and typing. Submitting text did not work ([#42](https://github.com/HyunSeob/droidpod/issues/42)) |
-| Galaxy M02s (SM-M025F) | Android 10, 32-bit | Own builds | Setup, Public Funnel, pairing and status ([#3](https://github.com/HyunSeob/droidpod/pull/3)); screenshots ([#22](https://github.com/HyunSeob/droidpod/pull/22)) |
-| Xiaomi 2311DRK48G | Android 16 | v0.7.1 | Taps by an agent ([#10](https://github.com/HyunSeob/droidpod/issues/10)) |
-| MI PAD 4 (tablet) | Android 15, custom ROM | v0.7.19 | Switching apps and screen reading over Public Funnel ([#50](https://github.com/HyunSeob/droidpod/issues/50)) |
-| Redmi 9 | Android 17, LineageOS | v0.7.1 | Setup and Public Funnel. Pairing failed at first and worked later ([#21](https://github.com/HyunSeob/droidpod/issues/21)) |
-| moto g (2026) | Android 16 | v0.7.1 | Status, opening apps and links, screen reading, notification access and Calculator control over Public Funnel, paired after manual registration ([#6](https://github.com/HyunSeob/droidpod/issues/6)) |
-| OnePlus Ace (PJX110) | Android 16, ColorOS | Not stated | App control. WeChat and Bilibili gave an empty screen tree, so an agent needs screenshots there ([#11](https://github.com/HyunSeob/droidpod/issues/11), [#29](https://github.com/HyunSeob/droidpod/issues/29)) |
-
-The project has not repeated these reports. Each row lists only what its reporter tried.
-
-There are no reports for Android 12 and 14 yet, and Android 9 and 11 have only run on emulators.
-
-Things to expect elsewhere:
-
-- **Battery managers.** MIUI / HyperOS, One UI, ColorOS and others kill background apps far more
-  aggressively than AOSP. Besides the in-app battery step you may need the vendor's own switches
-  (autostart, "no restrictions", locking the app in recents). [dontkillmyapp.com](https://dontkillmyapp.com)
-  lists them per manufacturer.
-- **Waking the screen** from a background service works on the project's phone; some devices refuse it, in
-  which case tools answer `wake_failed`.
-- **Opening a lock screen that needs no PIN.** MIUI / HyperOS and others can keep apps from showing over the
-  lock screen. DroidPod then swipes up instead, unless something covers the lock screen (a call, an alarm)
-  or a protected app was in use when the phone locked. If neither works, the tools answer `device_locked`.
-- **CPU architectures.** Use the [matching APK](#1-install-the-apk) for the Android system image.
-  There is no 32-bit x86 build.
-- **Older Android.** The minimum is Android 9. On Android 10 and older, screenshots work only after you tap
-  **Enable screenshots** in the app. `phone_key` and reading a field's IME action need Android 13.
-
-Reports from other devices, good or bad, are very welcome, above all for Android 9, 11, 12 and 14.
-
-## Known limitations
-
-- A field whose input type is `VISIBLE_PASSWORD` is masked too, which also hides a few non-secret fields
-  that use it to disable autocorrect.
-- Recent activity records calls that reached the MCP handler. Requests refused before that (while paused, or
-  with an invalid token) are not listed.
-- `last_actions`, `operation_id` results and the 60 s duplicate guard live in memory and reset when the app
-  process restarts.
-- Client registration is open (as dynamic registration requires). At most 50 registrations that never
-  completed pairing are kept; beyond that the oldest are dropped, so a client that registered long ago
-  without pairing may have to register again. Paired clients are never dropped, and only they count as
-  connected.
-- Webhook deliveries are not retried, and the last-delivery status line is not kept across app restarts.
-- Sensitive App Guard works by package name. It does not recognize a bank's website in a browser. Apps of a
-  work profile are not in the **Protected apps** list; type their package name there instead.
-- Changes to the **Protected apps** list stay on the phone and, like the rest of DroidPod's data, are not
-  backed up. Make them again after moving to another phone or clearing the app's storage.
+For a manual update, install the matching APK from the [latest release](https://github.com/HyunSeob/droidpod/releases/latest)
+over the existing app. If you [built your own copy](development.md#build-from-source), use the same signing key
+to build its update. An official APK cannot replace a copy signed with another key.
