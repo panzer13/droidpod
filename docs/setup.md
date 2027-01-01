@@ -105,12 +105,15 @@ No separate DroidPod account or password is needed.
 
 #### Connecting without a localhost callback
 
-Pickle has no custom MCP connector menu, so it may refuse on the first try if it looks only for
-one. Ask it to use its shell or HTTP tool (`curl` or Python) to send HTTPS requests directly, save
-the token privately in a workspace file (never in chat or logs), and follow the Device Flow
-instructions. If Meta Muse or another agent says it cannot add an MCP server, ask it to check the
-same direct HTTPS route. A Client ID comes from OAuth registration. Never enter the phone's pairing
-code in a Client ID or secret field.
+Some clients (such as Pickle) have no custom MCP connector menu, or an agent’s external-document
+safety filter may decline to follow the online setup guide. In either case, start a new chat and
+paste the self-contained **Copy setup prompt** from DroidPod (or from the
+[install page](https://hyunseob.github.io/droidpod/install.html)), which includes your device’s MCP
+URL and the standard OAuth 2.0 Device Flow steps without fetching an external webpage. If the
+client’s environment allows outbound HTTPS requests (`curl` or Python) and private local token
+storage (a workspace file never printed to chat or logs), it can register and pair directly over
+RFC 8628. A Client ID comes from OAuth registration; never enter the phone’s pairing code in a
+Client ID or secret field.
 
 If Dots, Pickle or another agent shows a blocked localhost page, ask it to call `status` first.
 If that works, keep the connection. Otherwise, an agent that can make authenticated HTTP requests
@@ -129,10 +132,11 @@ It checks for a token every five seconds for up to ten minutes. No local callbac
 ### 6. Verify the connection
 
 After pairing, tap **Copy first prompt** and paste it into the paired agent. It asks the agent
-to call `status` and suggest three tasks. After a successful check, agents that support skills
-may offer the optional [DroidPod skill](../SKILL.md). It covers checked TypeScript on the
-Android phone and managed browser, owner handoff and recovery after interrupted actions.
-Installation and replacement require your explicit consent. You can skip the skill and still use DroidPod.
+to call `status` and suggest three tasks. Once connected, the server itself exposes workflow
+documentation through `help` and `droidpod://guide`. You can also install the optional
+[DroidPod skill](../SKILL.md) separately if your agent supports local skill files; it covers
+checked TypeScript on the Android phone and managed browser, owner handoff and recovery after
+interrupted actions. You can skip the local skill and still use DroidPod.
 
 If you installed a 0.x skill, replace the agent’s local `droidpod/SKILL.md` with the current
 1.0 file. Updating the APK leaves that copy unchanged. For a directory installation,
@@ -147,7 +151,7 @@ yourself. Unlock the phone and ask
 ## Next steps
 
 - <a id="take-control"></a>[Take Control](take-control.md) to finish a step yourself on the phone or in a personal browser.
-- [Watch the floating browser preview](take-control.md#watch-or-browse-on-the-phone) or browse privately. The managed browser requires Android 10 or later.
+- [Watch the floating browser preview](take-control.md#watch-or-browse-on-the-phone) or browse in Personal. Other Spaces share its sign-ins. The managed browser requires Android 10 or later.
 - <a id="if-setup-stalls"></a>[Fix setup or pairing problems](troubleshooting.md#if-setup-stalls).
 - <a id="connection-diagnostics"></a>For a lost connection, check [connection diagnostics](troubleshooting.md#connection-diagnostics)
   before restarting. See also <a id="accessibility-disconnects"></a>[Accessibility disconnects](troubleshooting.md#accessibility-disconnects)
@@ -196,9 +200,15 @@ DroidPod looks for a new release on GitHub once a day. When there is one, a noti
    On Android 10 and older, tap **Enable screenshots** again: Android ends that consent whenever the app
    restarts.
 
-A paired agent hears about the new version too and can install it with
-[`update`](tools.md#updating-droidpod). Two switches under **Settings → Updates** turn off the daily
-check and updates by agents.
+Paired agents hear about the new version too (along with its GitHub release notes link) and are instructed to
+recommend updating and ask for your approval before calling [`update`](tools.md#updating-droidpod). That
+approval check is an agent instruction, not a server-side confirmation prompt: on the phone, the **Let agents
+update DroidPod** switch under **Settings → Updates** is what enforces whether paired clients may start
+updates at all (alongside the separate switch for the daily check). After DroidPod restarts, the agent
+verifies the new version and refreshes server guides; if you also keep an optional local
+[DroidPod skill](../SKILL.md) (whose `metadata.version` tracks the release version), updating the APK leaves
+local skill files unchanged, so refresh your local `SKILL.md` and `references/` (or approve the agent to
+update them).
 
 For a manual update, install the matching APK from the [latest release](https://github.com/HyunSeob/droidpod/releases/latest)
 over the existing app. If you [built your own copy](development.md#build-from-source), use the same signing key

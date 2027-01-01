@@ -40,6 +40,8 @@ javac -encoding UTF-8 --release 17 -Xlint:-options -d "$OUT" \
   "$PKG/ListMerge.java" \
   "$PKG/LocalLink.java" \
   "$PKG/MainUi.java" \
+  "$PKG/VideoQueue.java" \
+  "$PKG/VideoTiming.java" \
   "$PKG/VolumePause.java" \
   "$PKG/OperationLog.java" \
   "$PKG/SafeUrls.java" \
@@ -52,6 +54,9 @@ javac -encoding UTF-8 --release 17 -Xlint:-options -d "$OUT" \
   "$PKG/UpdateRules.java" \
   "$PKG/browser/BrowserException.java" \
   "$PKG/browser/BrowserSessionManager.java" \
+  "$PKG/browser/BrowserUpload.java" \
+  "$PKG/browser/BrowserDialog.java" \
+  "$PKG/browser/ViewerAudio.java" \
   "$PKG/browser/BrowserUrls.java" \
   "$PKG/browser/DevToolsRules.java" \
   "$PKG/browser/FramePump.java" \

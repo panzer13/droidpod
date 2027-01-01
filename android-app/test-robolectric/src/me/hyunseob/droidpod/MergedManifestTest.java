@@ -66,6 +66,8 @@ public class MergedManifestTest {
         for (Element e : children(manifest, "uses-permission", "uses-permission-sdk-23")) found.add(get(e, "name"));
         assertEquals(new TreeSet<>(List.of(
                 P + "ACCESS_NETWORK_STATE",
+                P + "CAMERA",
+                P + "RECORD_AUDIO",
                 P + "CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS",
                 P + "FOREGROUND_SERVICE",
                 P + "FOREGROUND_SERVICE_MEDIA_PROJECTION",
@@ -79,6 +81,8 @@ public class MergedManifestTest {
                 P + "TURN_SCREEN_ON",
                 P + "UPDATE_PACKAGES_WITHOUT_USER_ACTION",
                 P + "WAKE_LOCK",
+                P + "MANAGE_EXTERNAL_STORAGE",
+                P + "READ_EXTERNAL_STORAGE",
                 P + "WRITE_EXTERNAL_STORAGE",
                 "me.hyunseob.droidpod.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")), found);
     }

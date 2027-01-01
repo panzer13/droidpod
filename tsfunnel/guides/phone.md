@@ -23,6 +23,7 @@ phone.wait({res_id:"folders"})
 return phone.click({text:"Open", within:"Recipes"})
 ```
 
+- For a long preview, call `phone.readText(1003)` with the current node ID to include folded row labels, or `phone.readText({res_id:"body"}, {max_text_len:8192})` for one node's own text. Selectors use the first best match unless you set `index`. Choose `take` from `text` (default), `desc` or `hint`. Check `{text, truncated}` before reporting the result. The limit is 4000 Unicode code points by default, adjustable from 1 to 8192.
 - On `ambiguous_selector` inspect candidates with `phone.find`. A new tree invalidates old node IDs. On `stale_node` resolve the target again from a fresh tree.
 - Inputs normally wait for a settled tree. Use `settle:"fast"` for a shorter wait or `settle:"none"` to skip it. On intermediate inputs, `return_tree:false` skips the tree and settling unless you set `settle` explicitly.
 - Prefer `phone.wait("Ready")` for a known change. Zero `timeout_ms` checks once. On `wait_timeout` inspect the current app. For lists, `phone.readList({within:"#results", max_scrolls:3})` scrolls and merges rows. Zero scrolls reads the visible page. Check `stopped_by`, `reached_end` and `truncated` before reporting a complete list.
@@ -42,6 +43,8 @@ Use `phone.key("backspace")` or `phone.key("paste")` in a focused editor. Check 
 2. Read image pixels from the JPEG’s top left. For a centered zoom supply `center_x`, `center_y` and `zoom` together. For a rectangle use `crop` with `x`, `y`, `width` and `height` instead.
 3. For image pixels include `coord_space:"screenshot"` and the latest `screenshot_id` at the top level for zoom or gestures, or inside `crop`. After each capture use the new image and ID. Recheck the position before tapping. On `stale_screenshot` capture again.
 4. To keep the JPEG, pass its separate `file_id` as `source` to `files` with `action:"copy"` and `destination:"gallery"` before it expires.
+
+For a single coordinate tap, `raw:true` skips the covering window check. If a floating control disappears or passes touches through, the app underneath may receive the tap. Use `phone.click({x:90,y:130,raw:true})` only when that risk is acceptable. Never retry `obscured` automatically with `raw:true`. Verify the effect afterward.
 
 ## Reply or use a notification button
 

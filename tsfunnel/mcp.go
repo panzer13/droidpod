@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const serverVersion = "1.1.0"
+const serverVersion = "1.4.0"
 
 func textResult(id any, text string, isError bool) map[string]any {
 	result := map[string]any{
@@ -427,15 +427,10 @@ func (a *App) statusTool(ctx context.Context, id any, c rpcCaller) map[string]an
 	}
 	web := a.browserStatus(ctx, c)
 	raw = injectField(raw, "browser", web)
-	if task, ok := web["task"].(map[string]any); ok {
-		raw = injectField(raw, "task_id", task["task_id"])
-		if task["page"] != nil {
-			raw = injectField(raw, "page", task["page"])
-		}
-	}
 	raw = injectField(raw, "api_version", scriptAPIVersion)
 	raw = injectField(raw, "scripts", map[string]any{"saved_count": a.scripts.count()})
 	raw = injectField(raw, "resources", mcpResourceURIs())
+	raw = enrichStatusUpdate(raw)
 	if a.take.waitingForOwner(c.ClientID, a.now()) {
 		raw = injectField(raw, "take_control", "pending")
 	}

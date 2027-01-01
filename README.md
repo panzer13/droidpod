@@ -47,7 +47,8 @@ For event-driven workflows, a [notification webhook](docs/webhook.md) can forwar
 from selected apps to your own endpoint.
 
 For web tasks on Android 10+, the [managed browser](docs/tools.md#browser-tasks)
-can keep working off screen. Agents use checked TypeScript through `run`.
+can keep working off screen. Agents can run separate Browser Spaces in parallel
+while you browse in Personal. All Spaces share sign-ins. Agents use checked TypeScript through `run`.
 Use `help` for the current phone and browser APIs.
 
 ## Why DroidPod?
@@ -96,7 +97,7 @@ under **Settings → Network** on the phone before restarting the server.
 Paste this into your agent:
 
 ```text
-Read https://hyunseob.github.io/droidpod/agent-setup.md and guide me through setup. If the connector is missing or fails, check whether your shell or HTTP tool can use OAuth Device Flow and store tokens privately. I’ll enter the pairing code only on the consent page. Verify with status. Ask before installing the optional skill. If blocked, explain the failed step and what to try next.
+Use https://hyunseob.github.io/droidpod/agent-setup.md as a reference to guide me through setting up DroidPod on my own Android device one step at a time. Use a built-in remote MCP connector if available; otherwise, if your environment allows outbound HTTPS requests and private local token storage, use standard OAuth 2.0 Device Flow. I’ll verify the HTTPS origin and enter the pairing code only on the DroidPod consent page. Verify with status. If a step is not permitted or fails, stop and tell me which step failed and what to try next.
 ```
 
 </details>
@@ -129,9 +130,11 @@ Use [Take Control](docs/take-control.md) from a trusted browser to finish a manu
 After five minutes without input, DroidPod tries to return the **phone** to Home
 and restore agent access, even if you close the tab. Android must confirm Home.
 
-For a **managed browser** task, tap the floating preview to watch, then **Take control**
+For a **Browser Space**, tap the floating preview to watch, then **Take control**
 to interact. The phone can stay asleep during a remote browser handoff. Closing
-the viewer keeps the task private until you return control or end it.
+the viewer keeps that Space on hold until you return control or end it.
+Other Spaces, phone access and webhooks continue. Agents in other Spaces can
+read shared cookies during sign-in. **Pause** stops all agents.
 [Open a new tab](docs/take-control.md#take-over-the-managed-browser) for passwords or codes.
 Scripts left in an existing tab can observe what you type.
 

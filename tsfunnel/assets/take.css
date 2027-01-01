@@ -154,6 +154,18 @@ details p { margin-top: 0 }
 #nav button:disabled { pointer-events: none }
 #nav button { background: #252b32; font-size: 15px; font-variant-numeric: tabular-nums }
 #zoom { margin-top: 16px }
+/* Watching has one thing to do here. In control, the phone's keys take its place. */
+#nav.watching > :not(#takeOver), #nav:not(.watching) > #takeOver { display: none }
+#nav #takeOver {
+  height: auto;
+  min-height: 52px;
+  align-content: center;
+  gap: 4px;
+  background: #193e2b;
+  color: #85e89d;
+  font-size: 11px;
+  line-height: 1.1;
+}
 #nav button[aria-expanded=true] { background: #193e2b; color: #85e89d }
 svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; fill: none }
 #editor { width: min(100%, 540px); margin-inline: auto; padding: 8px 12px; font-size: 13px }
@@ -200,6 +212,9 @@ svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.8; stroke
   [data-layout=bottom] #nav, [data-layout=bottom] #tools { gap: 2px }
 }
 dialog { width: min(390px, 90%); background: #1c2026; border: 1px solid #353d47; border-radius: 16px; padding: 20px }
+#fileSite { display: block; font-weight: 600; margin-bottom: 8px }
+#filePicker, #fileProgress { width: 100%; margin: 6px 0 16px }
+#fileError { color: #f0b072 }
 dialog p { margin-top: 0 }
 dialog button + button { margin-top: 10px }
 dialog::backdrop { background: #080a0dba }
@@ -237,3 +252,21 @@ dialog::backdrop { background: #080a0dba }
   #browserBar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 18px }
   #browserBar .decisions { max-width: 42vw; grid-area: 1 / 2 / 3 / 3 }
 }
+#mediaBar { grid-column: 1 / -1; flex-wrap: wrap }
+#mediaBar button { flex: auto }
+#webSound[aria-pressed=true] { color: #85e89d; background: #193e2b }
+#siteOrigin { display: block; font: 600 14px/1.5 ui-monospace, monospace; overflow-wrap: anywhere }
+#siteTitle { margin: 12px 0; font-size: 18px }
+#siteText { max-height: 30vh; overflow: auto; white-space: pre-wrap }
+#siteOptions { width: 100%; background: #141619; color: inherit; border: 1px solid #353d47; border-radius: 8px; font-size: 16px }
+#siteOptions option { padding: 8px; white-space: normal }
+#siteButtons { margin: 16px 0 0; padding: 0; border: 0 }
+#siteError { color: #ffaca4 }
+#siteEnd { color: #ffaca4; margin-top: 16px }
+
+#spaces { display: grid; gap: 8px; margin-block: 10px; max-height: 42vh; overflow: auto }
+#spaces button { text-align: start; overflow-wrap: anywhere; background: #252d37; border: 1px solid #424d5a }
+#spaces small { display: block; color: #c3d0de; margin-top: 4px; unicode-bidi: isolate }
+#spaceName { font-weight: 650; overflow-wrap: anywhere }
+#switchSpace { max-width: 36%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: #a7d2ff }
+#spaces[hidden] { display: none }

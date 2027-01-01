@@ -147,6 +147,15 @@ func TestOtherToolsRejectUnknownArgs(t *testing.T) {
 		{"screenshot", map[string]any{"target": "phone", "center_x": 10, "center_y": 10, "zoom": 2, "crop": map[string]any{"x": 0, "y": 0, "width": 10, "height": 10}}},
 		{"wait", map[string]any{"within": "#box"}},
 		{"wait", map[string]any{"text": "OK", "extra": 1}},
+		{"click", map[string]any{"text": "OK", "raw": true}},
+		{"click", map[string]any{"node_id": 1, "raw": true}},
+		{"click", map[string]any{"x": 1, "raw": true}},
+		{"click", map[string]any{"x": 1, "y": 2, "raw": true, "long_click": true}},
+		{"click", map[string]any{"x": 1, "y": 2, "raw": true, "double_click": true}},
+		{"click", map[string]any{"x": 1, "y": 2, "raw": nil}},
+		{"click", map[string]any{"x": 1, "y": 2, "raw": "true"}},
+		{"click", map[string]any{"x": 1, "y": 2, "raw": ""}},
+		{"click", map[string]any{"x": 1, "y": 2, "raw": 1}},
 		{"click", map[string]any{"text": "OK", "long_click": true, "double_click": true}},
 		{"drag", map[string]any{"from_node_id": 1, "to_node_id": 2, "extra": 1}},
 		{"drag", map[string]any{"from_node_id": 1, "x1": 10, "y1": 20, "to_node_id": 2}},
@@ -571,5 +580,21 @@ func TestClickTargetAliasAndBooleanSelectorFilters(t *testing.T) {
 	}
 	if len(seen) != beforeBad {
 		t.Fatalf("%d invalid calls reached bridge", len(seen)-beforeBad)
+	}
+}
+
+func TestSpaceArguments(t *testing.T) {
+	for _, id := range []string{"", "personal", "s", "sA", "s0/1", "s" + strings.Repeat("1", 33)} {
+		if validateToolArgs("release", map[string]any{"target": "browser", "space_id": id}) == nil {
+			t.Errorf("accepted %q", id)
+		}
+	}
+	for _, name := range []string{"", "  ", "https://example.org", "data:text", "mailto:example", "A\nB", "a\u202eb", strings.Repeat("🛠", 65)} {
+		if validSpaceName(name) {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	if !validSpaceName(strings.Repeat("🛠", 64)) {
+		t.Fatal("expected Unicode code point counting")
 	}
 }

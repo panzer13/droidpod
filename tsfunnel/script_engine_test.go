@@ -1345,3 +1345,77 @@ func TestScreenConflictAfterBackgroundSteps(t *testing.T) {
 		t.Fatal(bridge.list())
 	}
 }
+
+func TestReadText(t *testing.T) {
+	app, b := newScriptApp(t, func(req bridgeRequest) any {
+		if req.Action == "read_text" {
+			return map[string]any{"text": strings.Repeat("😀", 8192), "truncated": false}
+		}
+		return nil
+	})
+	out := runTestScript(t, app, fullCaller, `
+		const id = phone.find("Total").matches[0]!.node_id!
+		const body = phone.readText(id, {max_text_len:8192})
+		phone.readText("Note", {take:"desc", index:0})
+		phone.readText({res_id:"body",within:"#row"}, {take:"hint", max_text_len:1})
+		return body.truncated ? "" : body.text
+	`, nil)
+	if out["result"] != strings.Repeat("😀", 8192) || strings.Join(b.list(), ",") != "find,read_text,read_text,read_text" {
+		t.Fatal(out, b.list())
+	}
+	if fmt.Sprint(b.params[1]["node_id"]) != "1001" || fmt.Sprint(b.params[1]["max_text_len"]) != "8192" ||
+		b.params[2]["text"] != "Note" || b.params[2]["take"] != "desc" || b.params[3]["within"] != "#row" {
+		t.Fatal(b.params)
+	}
+}
+
+func TestReadTextInvalidBeforeLease(t *testing.T) {
+	app, b := newScriptApp(t, nil)
+	out := runTestScript(t, app, fullCaller, `
+		const readLong = phone.readText as any
+		for (const target of [null, false, "", {}, 0, 1.5, {index:1}, {node_id:1,text:"x"},
+			{node_id:1,within:"x"}, {node_id:1,index:0}, {text:"x",take:"other"},
+			{text:"x",take:null}, {text:"x",extra:true},
+			...[null,0,false,1.5,"1",8193].map(max_text_len => ({node_id:1,max_text_len}))]) {
+			try { readLong(target) } catch (e:any) { if(e.code==="invalid_args") continue; throw e }
+			throw Error("accepted invalid target")
+		}
+		return true
+	`, nil)
+	if out["result"] != true || len(b.list()) != 0 || app.lease.snapshot(fullCaller.ClientID) != nil {
+		t.Fatal(out, b.list())
+	}
+}
+
+func TestScriptSpaceBinding(t *testing.T) {
+	a, b := newScriptApp(t, func(req bridgeRequest) any {
+		space := map[string]any{"space_id": "s1", "name": "work", "state": "ready", "tabs": []any{}}
+		switch req.Action {
+		case "browser_space_list", "browser_status":
+			return map[string]any{"ok": true, "available": true, "spaces": []any{space}}
+		case "browser_space_rename":
+			space["name"] = req.Params["name"]
+			if req.Params["space_id"] != "s1" {
+				t.Error("missing binding")
+			}
+			return map[string]any{"ok": true, "space": space}
+		case "browser_touch":
+			return map[string]any{"ok": true}
+		}
+		return nil
+	})
+	run := func(code string) map[string]any { return checkedRun(t, a, webCaller, "browser", "", code) }
+	out := run(`const spaces=browser.listSpaces(); browser.useSpace(spaces[0]!.space_id); browser.useOrCreateSpace("work"); browser.renameSpace("여행"); return browser.useSpace("s1").name`)
+	if out["result"] != "여행" || out["space_id"] != "s1" || b.count("browser_space_use_or_create") != 0 || b.count("browser_touch") != 1 {
+		t.Fatal(out, b.list())
+	}
+	if out := run(`browser.useSpace("s1"); browser.useSpace("s2")`); out["error_code"] != "invalid_state" {
+		t.Fatal(out)
+	}
+	if out := run(`return browser.listSpaces().length`); out["result"] != float64(1) || out["space_id"] != nil {
+		t.Fatal(out)
+	}
+	if out := run(`browser.renameSpace("new")`); out["error_code"] != "invalid_state" {
+		t.Fatal(out)
+	}
+}

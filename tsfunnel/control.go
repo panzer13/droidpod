@@ -87,9 +87,17 @@ func (a *App) syncPause(paused bool, epoch *int64) bool {
 	if interrupted {
 		a.cancelRunsLocked("", errScriptPaused)
 		a.take.mu.Lock()
-		dirty := a.dropInvitationsLocked("", false)
+		dirty := a.dropInvitationsLocked(&a.take, "", false)
 		a.take.mu.Unlock()
 		a.take.interrupt()
+		for _, v := range a.browser.viewerList() {
+			v.mu.Lock()
+			if a.dropInvitationsLocked(v, "", false) {
+				dirty = true
+			}
+			v.mu.Unlock()
+			v.interrupt()
+		}
 		a.browser.interrupt("")
 		if dirty {
 			go a.flushInviteEnd()
@@ -176,6 +184,9 @@ var errTakeEnd = errors.New("could not end owner turn")
 func (a *App) revokeAll() (clients, tokens int, err error) {
 	a.ownerGate.Lock()
 	a.take.interrupt()
+	for _, v := range a.browser.viewerList() {
+		v.interrupt()
+	}
 	defer a.ownerGate.Unlock()
 	a.mu.Lock()
 	a.authGen.Add(1)
@@ -255,6 +266,16 @@ func (a *App) revokeClient(clientID string) (found bool, tokens int, err error) 
 	}
 	if found {
 		a.take.interruptClient(clientID)
+		for _, v := range a.browser.viewerList() {
+			v.mu.Lock()
+			if v.client.ClientID == clientID {
+				v.freezeLocked()
+				v.epoch.Store(0)
+				v.browser = false
+			}
+			v.mu.Unlock()
+			v.interruptClient(clientID)
+		}
 		a.revokeBrowser(clientID)
 		a.recordEvent(activityClientRevoked, clientID, client.ClientName, "", "")
 	}
@@ -389,6 +410,7 @@ func (a *App) controlHandler() http.Handler {
 			DefaultIface string `json:"default_iface"`
 			DNS          string `json:"dns"`
 			Online       *bool  `json:"online"`
+			Validated    bool   `json:"validated"`
 			Reason       string `json:"reason"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
@@ -400,6 +422,8 @@ func (a *App) controlHandler() http.Handler {
 			online = *body.Online
 		}
 		rctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		a.net.changes.Add(1)
+		a.net.validated.Store(online && body.Validated)
 		rebound, err := a.net.applyUpdate(rctx, body.Ifaces, body.DefaultIface, body.DNS, online, strings.TrimSpace(body.Reason))
 		cancel()
 		if rebound {

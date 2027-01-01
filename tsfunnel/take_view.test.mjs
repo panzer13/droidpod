@@ -25,8 +25,10 @@ async function viewer(hash = '#invitation', replies = {}, rtc) {
   const calls = [], el = {}, events = {}, timers = new Map();
   const blobs = [], revoked = [], draws = [];
   for (const [, id] of read('assets/take.html').matchAll(/id="(\w+)"/g)) {
+    const classes = new Set();
     el[id] = {
-      replaceChildren(...children) { this.children = children; }, style: {}, classList: {toggle() {}, add() {}}, setAttribute(key, value) { this[key] = value; }, focus() {},
+      classes,
+      replaceChildren(...children) { this.children = children; }, style: {}, classList: {toggle() {}, add: name => classes.add(name), remove: name => classes.delete(name)}, setAttribute(key, value) { this[key] = value; }, focus() {},
       removeAttribute(k) { delete this[k]; }, setPointerCapture() {},
       getBoundingClientRect: () => ({left: 50, top: 0, right: 350, bottom: 600, width: 300, height: 600}),
       clientWidth: 400, clientHeight: 600, offsetWidth: 300, offsetHeight: 600,
@@ -35,6 +37,7 @@ async function viewer(hash = '#invitation', replies = {}, rtc) {
   }
   const addEventListener = (name, fn) => { events[name] = fn; };
   const canvas = () => ({
+    replaceChildren(...children) { this.children = children; },
     set width(w) { this.w = w; delete this.src; }, get width() { return this.w; },
     getContext() { return {drawImage: (image, x, y) => { this.src = image.src; draws.push([x,y]); }}; },
   });
@@ -54,9 +57,11 @@ async function viewer(hash = '#invitation', replies = {}, rtc) {
   const fetch = async (path, opts) => {
     const op = path.split('/').pop();
     const payload = JSON.parse(opts.body);
+    if (op === 'dialog') { payload.dialogOp = payload.op; delete payload.op; }
+    if (op === 'file') { payload.fileOp = payload.op; delete payload.op; }
     if (op === 'tab') { payload.tabOp = payload.op; delete payload.op; }
     calls.push({op, ...payload});
-    if (op === 'stream') {
+    if ((op === 'stream' || op === 'watch') && !api[op]) {
       const body = new ReadableStream({start(c) { controller = c; }});
       opts.signal.addEventListener('abort', () => controller.close());
       push({...api.frame, seq:0});
@@ -69,8 +74,9 @@ async function viewer(hash = '#invitation', replies = {}, rtc) {
   runInNewContext(source, {
     window: {addEventListener, PublicKeyCredential: publicKey, RTCPeerConnection:rtc?.Connection,
       visualViewport:replies.viewport, requestAnimationFrame:fn => fn()}, navigator, PublicKeyCredential: publicKey,
-    document, fetch, history: {replaceState() {}}, location: {hash, host: 'phone.invalid'},
-    Blob, ArrayBuffer, URL: {
+    document, fetch, URLSearchParams, history: {replaceState() {}}, location: {hash, host: 'phone.invalid'},
+    VideoDecoder:replies.decoder, EncodedVideoChunk:replies.decoder && class { constructor(init) { Object.assign(this, init); } },
+    AudioContext:replies.AudioContext, Blob, ArrayBuffer, URL: {
       createObjectURL(blob) { return 'blob:' + blobs.push(blob); },
       revokeObjectURL(url) { revoked.push(url); },
     },
@@ -190,7 +196,7 @@ for (const cause of ['offline', 'device_locked', 'unknown']) {
 test('direct release never waits for the next frame and ignores late pixels', async () => {
   const {el, api, calls, push, claim} = await viewer('', {claim: {session: 'direct'}});
   await claim();
-  assert.equal(el.releaseLabel.textContent, 'End');
+  assert.equal(el.releaseLabel.textContent, 'Return');
   assert.equal(el.release['aria-label'], 'End control');
   assert.equal(el.return.textContent, 'End control');
   let complete;
@@ -520,7 +526,7 @@ test('tailnet only keeps all traffic on the existing HTTPS connection', async ()
   const {calls, rtc, tap} = await peerViewer({claim:{session:'first', stun:''}});
   assert.equal(rtc.config, undefined);
   tap();
-  assert.deepEqual(calls.map(c => c.op), ['status', 'claim', 'stream', 'input']);
+  assert.deepEqual(calls.map(c => c.op), ['status', 'spaces', 'claim', 'stream', 'input']);
 });
 
 test('a window switch pauses gestures until a fresh frame without a security alert', async () => {
@@ -821,7 +827,7 @@ test('a managed tab has its own consent, controls and return warning', async () 
   assert.equal(el.home.hidden, true);
   assert.equal(el.recents.hidden, true);
   await claim();
-  assert.match(el.check.textContent, /signed-in sites/);
+  assert.match(el.check.textContent, /returning this space/);
   assert.deepEqual(calls.find(c => c.op === 'claim'), {op: 'claim', request: 'invitation', target:'browser'});
 });
 
@@ -832,10 +838,197 @@ function browserViewer(extra = {}) {
     origin:webFrame.origin, client:'Pickle'}, claim:{target:'browser', session:'web', client:'Pickle'}, ...extra});
 }
 
+test('site prompt text is inert, tied to one document and answered once', async () => {
+  const dialog = {kind:'prompt', origin:'', message:'<img onerror=alert()>', value:'initial'};
+  const {claim, el, calls, push} = await browserViewer({binary:true, dialog});
+  await claim();
+  const request = {page:'p1', origin:webFrame.origin, unchanged:true, dialog:'one', dialog_document:9};
+  push(request);
+  await flush();
+  assert.equal(el.siteDialog.open, true);
+  assert.equal(el.siteText.textContent, dialog.message);
+  assert.equal(el.siteValue.value, 'initial');
+  el.siteValue.value = 'reply';
+  el.siteValue.reportValidity = () => true;
+  await el.siteOK.onclick();
+  push(request);
+  await flush();
+  assert.equal(el.siteDialog.open, false);
+  assert.deepEqual(calls.filter(c => c.op === 'dialog'), [
+    {op:'dialog', session:'web', page:'p1', document:9, dialog:'one', dialogOp:'show'},
+    {op:'dialog', session:'web', page:'p1', document:9, dialog:'one', dialogOp:'accept', text:'reply'},
+  ]);
+});
+
+test('selection sends only row indices and a stale prompt disappears', async () => {
+  const dialog = {kind:'select', labels:['one','two'], selected:[0], multiple:true};
+  const {claim, el, calls, push} = await browserViewer({dialog});
+  await claim();
+  const request = {page:'p1', unchanged:true, dialog:'first', dialog_document:9};
+  push(request);
+  await flush();
+  assert.equal(el.siteOptions.children[0].selected, true);
+  el.siteOptions.selectedOptions = [el.siteOptions.children[1]];
+  await el.siteOK.onclick();
+  assert.equal(calls.find(c => c.dialogOp === 'accept').text, '1');
+  push({...request, dialog:'second'});
+  await flush();
+  assert.equal(el.siteDialog.open, true);
+  push({page:'p1', unchanged:true});
+  await flush();
+  assert.equal(el.siteDialog.open, false);
+  assert.equal(el.siteOptions.children.length, 0);
+});
+
+test('remote playback needs a gesture and stops when the selected tab changes', async () => {
+  const played = [];
+  let closed = 0;
+  class AudioContext {
+    state = 'running';
+    currentTime = 1;
+    async resume() {}
+    async close() { closed++; }
+    createBuffer(channels, length, rate) {
+      assert.deepEqual([channels,length,rate], [1,2,16000]);
+      const samples = new Float32Array(length);
+      return {duration:length/rate, getChannelData:() => samples};
+    }
+    createBufferSource() {
+      return {connect() {}, start() { played.push([...this.buffer.getChannelData()]); }};
+    }
+  }
+  const {claim, el, calls, push} = await browserViewer({AudioContext, binary:true});
+  await claim();
+  const pcm = {page:'p1', unchanged:true, sound:true, audio:'AEAAwA=='};
+  push(pcm);
+  await flush();
+  assert.deepEqual(played, []);
+  await el.webSound.onclick();
+  // The sound POST completed before the last silent stream record arrived.
+  push({page:'p1', unchanged:true, version:0, tabs_version:1});
+  await flush();
+  assert.equal(closed, 0);
+  push(pcm);
+  await flush();
+  assert.deepEqual(played, [[.5,-.5]]);
+  assert.deepEqual(calls.find(c => c.dialogOp === 'sound'),
+    {op:'dialog',session:'web',page:'p1',document:9,dialogOp:'sound'});
+  push({page:'p2', unchanged:true, tabs_version:2});
+  await flush();
+  assert.equal(closed, 1);
+  assert.equal(el.webSound['aria-pressed'], 'false');
+});
+
+test('a pending media request cannot let a busy tab command blank the last picture', async () => {
+  let complete;
+  const dialog = new Promise(resolve => { complete = resolve; });
+  const {claim, el, calls, push} = await browserViewer({dialog, tab:{error:'busy', version:0}});
+  await claim();
+  const pdf = el.webPDF.onclick();
+  await flush();
+  assert.equal(el.webBack.disabled, true);
+  await el.webBack.onclick();
+  assert.equal(calls.some(c => c.op === 'tab'), false);
+  complete({ok:true});
+  await pdf;
+  push({page:'p1', unchanged:true, version:0, tabs_version:1});
+  await flush();
+  assert.equal(el.screen.hidden, false);
+  assert.equal(el.webBack.disabled, false);
+});
+
+test('sound startup cannot follow a navigation before the first PCM packet', async () => {
+  let closed = 0;
+  class AudioContext {
+    async resume() {}
+    async close() { closed++; }
+  }
+  const {claim, el, push} = await browserViewer({AudioContext});
+  await claim();
+  await el.webSound.onclick();
+  push({...webFrame, id:2, document:10});
+  await flush();
+  assert.equal(closed, 1);
+  assert.equal(el.webSound['aria-pressed'], 'false');
+});
+
+test('right click and PDF dispatch target only the current browser picture', async () => {
+  const {claim, el, calls} = await browserViewer();
+  await claim();
+  el.stage.oncontextmenu({...event(200,300), preventDefault() {}});
+  await flush();
+  const click = calls.find(c => c.kind === 'context');
+  assert.deepEqual([click.page,click.document,click.x,click.y], ['p1',9,450,900]);
+  await el.webPDF.onclick();
+  assert.deepEqual(calls.find(c => c.dialogOp === 'pdf'),
+    {op:'dialog',session:'web',page:'p1',document:9,dialogOp:'pdf'});
+});
+
+const chooser = {id:'first', document:9, accept:'.apk', multiple:false, max_bytes:512 << 20, max_files:1};
+const fileFrame = {page:webFrame.page, origin:webFrame.origin, unchanged:true, chooser};
+
+test('idle browser frame opens a chooser, explicit send transfers bounded chunks before selection', async () => {
+  const {claim, el, calls, push} = await browserViewer({binary:true});
+  await claim();
+  push(fileFrame);
+  await flush();
+  assert.equal(el.fileDialog.open, true);
+  assert.equal(el.fileSite.textContent, webFrame.origin);
+  assert.equal(el.filePicker.accept, '.apk');
+  assert.equal(el.filePicker.multiple, false);
+  assert.equal(el.fileSend.disabled, true);
+  const bytes = Buffer.alloc(512 * 1024 + 13, 255);
+  const file = Object.assign(new Blob([bytes]), {name:'app.apk'});
+  el.filePicker.files = [file];
+  el.filePicker.onchange();
+  push(fileFrame);
+  await flush();
+  assert.equal(el.fileSend.disabled, false);
+  assert.equal(calls.filter(c => c.op === 'file').length, 0);
+  await el.fileSend.onclick();
+  const sent = calls.filter(c => c.op === 'file');
+  assert.deepEqual(sent.map(c => c.fileOp), ['chunk','chunk','select']);
+  assert.ok(sent.every(c => c.page === 'p1' && c.document === 9 && c.session === 'web' && c.chooser === 'first'));
+  assert.equal(sent[1].offset, 512 * 1024);
+  assert.equal(sent[1].name, file.name);
+  assert.equal(sent[2].count, 1);
+  assert.deepEqual(Buffer.concat(sent.slice(0,2).map(c => Buffer.from(c.data,'base64url'))), bytes);
+  push(fileFrame);
+  await flush();
+  assert.equal(el.fileDialog.open, false);
+  assert.equal(el.filePicker.value, '');
+});
+
+test('cancel while staging, oversize rejection and document changes cannot submit a file', async () => {
+  const {claim, el, calls, push, api} = await browserViewer({frame:{...webFrame,chooser}});
+  await claim();
+  el.filePicker.files = [{name:'large.apk', size:chooser.max_bytes + 1}];
+  el.filePicker.onchange();
+  assert.equal(el.fileError.hidden, false);
+  assert.equal(el.fileSend.disabled, true);
+  let resume;
+  api.file = new Promise(resolve => { resume = resolve; });
+  el.filePicker.files = [Object.assign(new Blob(['test']), {name:'small.apk'})];
+  el.filePicker.onchange();
+  const sending = el.fileSend.onclick();
+  await flush();
+  el.fileCancel.onclick();
+  resume({ok:true});
+  await sending;
+  assert.deepEqual(calls.filter(c => c.op === 'file').map(c => c.fileOp), ['chunk','cancel']);
+  push({...fileFrame, chooser:{...chooser,id:'second'}});
+  await flush();
+  assert.equal(el.fileDialog.open, true);
+  push({...webFrame, document:10, id:2});
+  await flush();
+  assert.equal(el.fileDialog.open, false);
+  assert.equal(calls.filter(c => c.fileOp === 'select').length, 0);
+});
+
 test('browser consent, changing origin, tabs and explicit return of the selected page', async () => {
   const {claim, el, calls, push, api} = await browserViewer();
   assert.equal(el.site.textContent, webFrame.origin);
-  assert.match(el.privacy.textContent, /signed-in sites/);
+  assert.match(el.privacy.textContent, /shared cookies/);
   assert.equal(el.client.textContent, 'Pickle');
   assert.deepEqual(calls.map(c => c.op), ['status']);
   await claim();
@@ -926,24 +1119,27 @@ test('browser disconnect discards queued input, reconnect is explicit and end ne
   assert.equal(calls.at(-1).op, 'disconnect');
   api.status.state = 'disconnected';
   await el.retry.onclick();
-  assert.match(el.notice.textContent, /won’t regain access automatically/);
+  assert.match(el.notice.textContent, /space stays on hold/);
   assert.equal(el.claim.textContent, 'Reconnect');
   assert.equal(el.recover.hidden, false);
   assert.equal(calls.filter(c => c.op === 'claim').length, 1);
   api.claim.session = 'next';
   await claim();
   el.endTask.onclick();
-  assert.match(el.check.textContent,/close all tabs.*start new tasks/);
+  assert.match(el.check.textContent,/close all its tabs.*Other spaces/);
   await el.return.onclick();
   assert.deepEqual(calls.at(-1), {op:'end',session:'next'});
   assert.ok(!calls.some(c => c.op === 'release'));
 });
 
 test('owner starts from the direct page and can end a lost hold without claiming', async () => {
-  const {el, calls, api} = await viewer('', {status:{state:'idle'}, browser:{request:'new'}});
+  const {el, calls, api} = await viewer('', {status:{state:'idle'}, browser:{request:'new'}, spaces:{spaces:[{space_id:'s1',name:'orders',state:'ready'}]}});
   assert.equal(el.chooseBrowser.hidden,false);
   api.status = {state:'pending',target:'browser',page:'p1',origin:webFrame.origin,client:'Pickle'};
   await el.chooseBrowser.onclick();
+  assert.equal(el.spaces.children[0].children[0].textContent, 'orders');
+  await el.spaces.children[0].onclick();
+  assert.deepEqual(calls.at(-2), {op:'browser',space_id:'s1'});
   assert.deepEqual(calls.at(-1), {op:'status',request:'new'});
   assert.equal(el.site.textContent,webFrame.origin);
   api.status = {state:'disconnected',target:'browser',lost:true};
@@ -1444,4 +1640,469 @@ test('a site closing the selected tab cannot lose the next JPEG during a slow de
   tap();
   await flush();
   assert.ok(calls.some(c => c.op === 'input' && c.page === 'p2' && c.document === 10));
+});
+
+// A decoder that shows each picture at once, or when a test says so.
+function decoder() {
+  const log = {configs: [], chunks: [], images: [], closed: 0, hold: false, behind: 0};
+  log.show = () => {
+    const {timestamp} = log.chunks.at(-1 - log.behind) || {};
+    if (!timestamp) return;
+    log.images.push(timestamp);
+    log.output({timestamp, src: 'picture ' + timestamp, close() { log.freed = (log.freed || 0) + 1; }});
+  };
+  log.Decoder = class {
+    constructor({output, error}) { log.output = output; log.error = error; }
+    configure(config) { log.configs.push(config); log.configure?.(); }
+    decode(chunk) { log.chunks.push(chunk); if (!log.hold) log.show(); }
+    close() { log.closed++; }
+  };
+  return log;
+}
+const start = [0, 0, 0, 1];
+const sps = [0x67, 0x42, 0xc0, 0x1f, 9], pps = [0x68, 0xce, 6];
+const keyUnit = [...start, ...sps, ...start, ...pps, 0, ...start, 0x65, 1, 2, 3];
+const deltaUnit = [...start, 0x41, 7, 8];
+function videoRecord(units, extra = {}) {
+  return binaryRecord({image_width: 900, image_height: 1800, screenshot_id: 'v1', seq: 0, video_cursor: 1,
+    units: units.map(u => u.length), ...extra}, Buffer.from(units.flat()));
+}
+async function videoViewer(replies = {}) {
+  const log = decoder();
+  const v = await viewer(undefined, {binary: true, decoder: log.Decoder, ...replies});
+  await v.claim();
+  return {...v, log};
+}
+
+test('video is only offered by a browser that can decode it', async () => {
+  const {calls} = await videoViewer();
+  assert.equal(calls.find(c => c.op === 'stream').video, true);
+  const old = await viewer(undefined, {binary: true});
+  await old.claim();
+  assert.equal('video' in old.calls.find(c => c.op === 'stream'), false);
+});
+
+test('video reaches the decoder in the MP4 form with its parameter sets in the configuration', async () => {
+  const {bytes, log, el, tap, calls} = await videoViewer();
+  bytes(videoRecord([keyUnit, deltaUnit], {key: true}));
+  await flush();
+  assert.equal(log.configs.length, 1);
+  assert.equal(log.configs[0].codec, 'avc1.42c01f');
+  assert.deepEqual([...log.configs[0].description], [1, 0x42, 0xc0, 0x1f, 255, 225, 0, 5, ...sps, 1, 0, 3, ...pps]);
+  assert.deepEqual(log.chunks.map(c => c.type), ['key', 'delta']);
+  assert.deepEqual([...log.chunks[0].data], [0, 0, 0, 4, 0x65, 1, 2, 3]);
+  assert.deepEqual([...log.chunks[1].data], [0, 0, 0, 3, 0x41, 7, 8]);
+  // Only the newest picture is drawn, and every one of them is freed.
+  assert.equal(el.screen.src, 'picture 2');
+  assert.equal(log.freed, 2);
+  tap();
+  assert.equal(calls.at(-1).screenshot_id, 'v1');
+});
+
+test('pictures from before a tap are decoded but not presented as its result', async () => {
+  const {bytes, log, el, tap} = await videoViewer();
+  bytes(videoRecord([keyUnit], {key: true}));
+  await flush();
+  tap();
+  await flush();
+  bytes(videoRecord([deltaUnit], {seq: 0, video_cursor: 2}));
+  await flush();
+  assert.equal(log.chunks.length, 2);
+  assert.equal(el.screen.src, 'picture 1');
+  bytes(videoRecord([], {seq: 1, unchanged: true, units: undefined, screenshot_id: 'v2', video_cursor: 2}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 2');
+});
+
+test('a decoder that holds one picture back does not hold up the ones after it', async () => {
+  const {bytes, log, el, tick} = await videoViewer();
+  log.hold = true;
+  bytes(videoRecord([keyUnit], {key: true}));
+  await flush();
+  await tick(500);
+  for (let i = 2; i < 6; i++) {
+    bytes(videoRecord([deltaUnit], {video_cursor: i}));
+    await flush();
+    log.show();
+  }
+  bytes(videoRecord([deltaUnit], {video_cursor: 6}));
+  await flush();
+  assert.equal(log.chunks.length, 6);
+  assert.equal(el.screen.src, 'picture 5');
+  assert.equal(el.viewer.hidden, false);
+});
+
+for (const [name, fail] of [
+  ['a decoding error', log => log.error(new Error('broken'))],
+  ['a picture without its base', (log, bytes) => { log.output = null; bytes(videoRecord([deltaUnit])); }],
+]) {
+  test(name + ' continues with JPEGs in the same session', async () => {
+    const {bytes, log, el, calls, push} = await videoViewer();
+    if (!log.output || name === 'a decoding error') {
+      bytes(videoRecord([keyUnit], {key: true}));
+      await flush();
+    }
+    fail(log, bytes);
+    await flush();
+    assert.equal(calls.filter(c => c.op === 'still').length, 1);
+    assert.equal(el.screen.hidden, true);
+    // Records already on their way build on the lost video.
+    bytes(videoRecord([deltaUnit]));
+    bytes(videoRecord([], {unchanged: true, units: undefined}));
+    await flush();
+    assert.equal(el.viewer.hidden, false);
+    assert.equal(el.screen.hidden, true);
+    push({...frame, seq: 0, screenshot_id: 'jpeg'});
+    await flush();
+    assert.equal(el.screen.hidden, false);
+    assert.equal(calls.some(c => c.op === 'disconnect'), false);
+  });
+}
+
+test('losing the screen closes the decoder', async () => {
+  const {bytes, log, push} = await videoViewer();
+  bytes(videoRecord([keyUnit], {key: true}));
+  await flush();
+  push({error: 'device_locked'});
+  await flush();
+  assert.equal(log.closed, 1);
+});
+
+async function watcher(replies = {}) {
+  const log = decoder();
+  const v = await viewer('', {binary: true, decoder: log.Decoder, status: {state: 'idle', video: true}, frame: {error: 'screenshot_failed'}, ...replies});
+  const watch = async () => { v.el.watch.onclick(); await flush(); };
+  return {...v, log, watch};
+}
+
+test('the page opens the screen first when it can, and control as before when it cannot', async () => {
+  const offers = async replies => {
+    const {el, calls} = await watcher(replies);
+    return [!el.watch.hidden, !el.claim.hidden, calls[0].video];
+  };
+  assert.deepEqual(await offers(), [true, false, true]);
+  // The owner may open an agent's invitation only to look.
+  assert.deepEqual(await offers({status: {state: 'pending', client: 'Pickle', video: true}}), [true, false, true]);
+  assert.deepEqual(await offers({status: {state: 'idle', video: false}}), [false, true, true]);
+  assert.deepEqual(await offers({status: {state: 'disconnected', video: true}}), [false, true, true]);
+  assert.deepEqual(await offers({status: {state: 'idle'}, decoder: undefined}), [false, true, undefined]);
+});
+
+test('watching shows the phone but sends nothing to it', async () => {
+  const {bytes, el, tap, calls, tick, watch} = await watcher();
+  await watch();
+  bytes(videoRecord([keyUnit], {key: true, screenshot_id: 'watch'}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 1');
+  assert.equal(el.status.textContent, 'Watching');
+  assert.equal(el.release['aria-label'], 'Stop watching');
+  assert.ok(el.nav.classes.has('watching'));
+  tap();
+  el.home.onclick?.();
+  el.draft.value = 'text';
+  el.send.onclick();
+  await tick(2000);
+  assert.deepEqual(calls.map(c => c.op), ['status', 'spaces', 'watch']);
+  el.release.onclick();
+  await flush();
+  assert.equal(el.confirm.open, undefined);
+  assert.equal(el.viewer.hidden, true);
+  assert.equal(el.watch.hidden, false);
+  assert.deepEqual(calls.map(c => c.op), ['status', 'spaces', 'watch', 'status', 'spaces']);
+});
+
+test('taking over from watching asks the phone like any other claim', async () => {
+  const {bytes, el, calls, watch} = await watcher({claim: {session: 'mine'}});
+  await watch();
+  bytes(videoRecord([keyUnit], {key: true, screenshot_id: 'watch'}));
+  await flush();
+  await el.takeOver.onclick();
+  await flush();
+  assert.deepEqual(calls.map(c => c.op), ['status', 'spaces', 'watch', 'claim', 'stream']);
+  assert.equal(calls.at(-1).session, 'mine');
+  assert.equal(el.nav.classes.has('watching'), false);
+  assert.equal(el.viewer.hidden, false);
+});
+
+test('returning control goes back to watching on the same page', async () => {
+  // Also after a lost connection, when the page opened on Reconnect.
+  for (const state of ['idle', 'disconnected']) {
+    const {bytes, el, calls, watch, claim} = await watcher({claim: {session: 'mine'}, status: {state, video: true}});
+    if (state === 'idle') { await watch(); await el.takeOver.onclick(); }
+    else await claim();
+    await flush();
+    calls.length = 0;
+    el.release.onclick();
+    assert.equal(el.confirm.open, true);
+    await el.return.onclick();
+    await flush();
+    assert.deepEqual(calls.map(c => c.op), ['release', 'watch']);
+    assert.equal(el.viewer.hidden, false);
+    assert.equal(el.gate.hidden, true);
+    assert.ok(el.nav.classes.has('watching'));
+    bytes(videoRecord([keyUnit], {key: true, screenshot_id: 'watch'}));
+    await flush();
+    assert.equal(el.status.textContent, 'Watching');
+    assert.equal(el.takeOver.disabled, false);
+    assert.equal(el.release.disabled, false);
+  }
+});
+
+test('a failed return never claims to be watching', async () => {
+  const {el, calls, watch} = await watcher({claim: {session: 'mine'}, release: {error: 'unknown'}});
+  await watch();
+  await el.takeOver.onclick();
+  await flush();
+  el.release.onclick();
+  await el.return.onclick();
+  await flush();
+  assert.equal(el.viewer.hidden, true);
+  assert.equal(calls.filter(c => c.op === 'watch').length, 1);
+});
+
+for (const [error, message] of [
+  ['owner_control', /Someone took control/], ['server_paused', /paused/i], ['busy', /Another viewer/],
+]) {
+  test('watching ends on ' + error + ', before or after it started', async () => {
+    const running = await watcher();
+    await running.watch();
+    running.push({error});
+    await flush();
+    const refused = await watcher({watch: {error}});
+    await refused.watch();
+    for (const {el, calls} of [running, refused]) {
+      assert.equal(el.viewer.hidden, true);
+      assert.match(el.notice.textContent, message);
+      assert.deepEqual(calls.map(c => c.op), ['status', 'spaces', 'watch']);
+    }
+  });
+}
+
+test('watching says what the phone needs and goes on by itself', async () => {
+  const {bytes, push, el, watch} = await watcher();
+  await watch();
+  push({error: 'screenshot_consent'});
+  await flush();
+  assert.match(el.warning.textContent, /Smooth video/);
+  assert.equal(el.viewer.hidden, false);
+  bytes(videoRecord([keyUnit], {key: true, screenshot_id: 'watch'}));
+  await flush();
+  assert.equal(el.warning.hidden, true);
+  assert.equal(el.screen.hidden, false);
+});
+
+test('a browser that fails to decode the video leads straight to control with pictures', async () => {
+  for (const fail of [
+    log => { log.configure = () => { throw new Error('NotSupportedError'); }; }, // Refused at once.
+    log => { log.configure = () => log.error(new Error('NotSupportedError')); }, // The way Chrome says it.
+    null, // It breaks later.
+  ]) {
+    const {bytes, log, el, calls, push, tap, watch, claim} = await watcher({claim: {session: 'mine'}});
+    fail?.(log);
+    await watch();
+    bytes(videoRecord([keyUnit], {key: true, screenshot_id: 'watch'}));
+    await flush();
+    if (!fail) { log.error(new Error('broken')); await flush(); }
+    assert.match(el.notice.textContent, /can’t play/);
+    assert.equal(el.viewer.hidden, true);
+    assert.equal(el.ready.hidden, false);
+    assert.equal(el.claim.hidden, false);
+    assert.equal(el.watch.hidden, true);
+    await claim();
+    assert.deepEqual(calls.map(c => c.op), ['status', 'spaces', 'watch', 'status', 'spaces', 'claim', 'stream']);
+    assert.ok(calls.slice(3).every(c => !('video' in c)));
+    push({...frame, seq: 0, screenshot_id: 'jpeg'});
+    await flush();
+    tap();
+    assert.equal(calls.at(-1).screenshot_id, 'jpeg');
+    // Nothing is left to go back to after returning control.
+    await flush();
+    el.release.onclick();
+    await el.return.onclick();
+    await flush();
+    assert.equal(el.viewer.hidden, true);
+    assert.equal(calls.filter(c => c.op === 'watch').length, 1);
+  }
+});
+
+// Give every record its own number, as the phone does after a change.
+const numbered = (id, units, extra) => videoRecord(units, {screenshot_id: 'v' + id, video_cursor: id, ...extra});
+// No picture yet, so that the first one comes from the video.
+const dark = {frame: {error: 'screenshot_failed'}};
+const sent = calls => calls.filter(c => c.op === 'input').map(c => c.screenshot_id);
+
+for (const behind of [0, 1, 2]) {
+  test('a tap names the picture on the screen with a decoder ' + behind + ' behind', async () => {
+    const {bytes, log, el, tap, calls, tick} = await videoViewer(dark);
+    log.behind = behind;
+    for (let i = 1; i <= 6; i++) {
+      bytes(numbered(i, [i === 1 ? keyUnit : deltaUnit], i === 1 && {key: true}));
+      await flush();
+      await tick(500);
+      if (i > behind) assert.equal(el.screen.src, 'picture ' + (i - behind));
+      else assert.notEqual(el.screen.hidden, false);
+    }
+    tap();
+    await flush();
+    assert.deepEqual(sent(calls), ['v' + (6 - behind)]);
+  });
+}
+
+test('nothing can be sent before the first picture is drawn', async () => {
+  const {bytes, log, el, tap, calls, tick} = await videoViewer(dark);
+  log.hold = true;
+  bytes(numbered(1, [keyUnit], {key: true}));
+  await flush();
+  await tick(500);
+  bytes(numbered(1, [], {unchanged: true, units: undefined}));
+  await flush();
+  tap();
+  await flush();
+  assert.deepEqual(sent(calls), []);
+  assert.equal(el.viewer.hidden, false);
+  assert.equal(calls.some(c => c.op === 'disconnect'), false);
+  // It comes out late, and the next record finds it.
+  log.show();
+  bytes(numbered(1, [], {unchanged: true, units: undefined}));
+  await flush();
+  tap();
+  await flush();
+  assert.deepEqual(sent(calls), ['v1']);
+});
+
+test('a number for a picture that is still in the decoder is not used', async () => {
+  const {bytes, log, el, tap, calls, tick} = await videoViewer();
+  log.behind = 1;
+  bytes(numbered(1, [keyUnit], {key: true}));
+  await flush();
+  await tick(500);
+  bytes(numbered(2, [deltaUnit]));
+  await flush();
+  // A fresh number for picture 2, while the screen still shows picture 1.
+  bytes(numbered(9, [], {unchanged: true, units: undefined}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 1');
+  tap();
+  await flush();
+  assert.deepEqual(sent(calls), ['v1']);
+});
+
+test('a record of several pictures only counts once its last one is drawn', async () => {
+  const {bytes, log, el, tap, calls, tick} = await videoViewer();
+  log.behind = 1;
+  bytes(numbered(1, [keyUnit], {key: true}));
+  await flush();
+  await tick(500);
+  bytes(numbered(2, [deltaUnit, deltaUnit]));
+  await flush();
+  assert.equal(el.screen.src, 'picture 2');
+  tap();
+  await flush();
+  assert.deepEqual(sent(calls), ['v1']);
+});
+
+test('repeats free a still screen from a decoder that is behind', async () => {
+  const {bytes, log, el, tap, calls, tick} = await videoViewer();
+  log.behind = 1;
+  bytes(numbered(1, [keyUnit], {key: true}));
+  await flush();
+  await tick(500);
+  bytes(numbered(2, [deltaUnit]));
+  await flush();
+  // The new picture and one repeat of it, then only repeats.
+  bytes(numbered(3, [deltaUnit, deltaUnit], {repeats: 1}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 3');
+  bytes(numbered(4, [deltaUnit], {repeats: 1}));
+  await flush();
+  bytes(numbered(5, [], {unchanged: true, units: undefined}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 4');
+  tap();
+  await flush();
+  assert.deepEqual(sent(calls), ['v5']);
+});
+
+test('a picture keeps its own size and result while the next ones are decoded', async () => {
+  const {bytes, log, el, tap, calls, tick} = await videoViewer();
+  log.behind = 1;
+  bytes(numbered(1, [keyUnit], {key: true}));
+  await flush();
+  await tick(500);
+  bytes(numbered(2, [deltaUnit]));
+  await flush();
+  tap();
+  await flush();
+  // The first record with the result is not on the screen yet.
+  bytes(numbered(3, [deltaUnit], {seq: 1}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 1');
+  bytes(numbered(4, [deltaUnit], {seq: 1, image_width: 1800, image_height: 900}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 3');
+  assert.equal(el.screen.width, 900);
+  tap();
+  await flush();
+  assert.deepEqual(sent(calls), ['v1', 'v3']);
+});
+
+test('a decoder that stops without an error gives way to pictures', async () => {
+  const {bytes, log, el, calls, tick, push} = await videoViewer();
+  bytes(numbered(1, [keyUnit], {key: true}));
+  await flush();
+  log.hold = true;
+  for (let i = 2; i <= 62 && !calls.some(c => c.op === 'still'); i++) {
+    bytes(numbered(i, [deltaUnit]));
+    await flush();
+    await tick(500);
+  }
+  assert.equal(calls.filter(c => c.op === 'still').length, 1);
+  push({...frame, seq: 0, screenshot_id: 'jpeg'});
+  await flush();
+  assert.equal(el.screen.hidden, false);
+});
+
+test('the phone can go on with pictures by itself', async () => {
+  const {bytes, log, el, calls, push, tap} = await videoViewer();
+  bytes(numbered(1, [keyUnit], {key: true}));
+  await flush();
+  push({...frame, seq: 0, screenshot_id: 'jpeg'});
+  await flush();
+  assert.equal(log.closed, 1);
+  tap();
+  await flush();
+  assert.deepEqual(sent(calls), ['jpeg']);
+  bytes(numbered(1, [keyUnit], {key: true, seq: 1}));
+  await flush();
+  assert.equal(el.screen.src, 'picture 1');
+});
+
+test('switching spaces disconnects the first viewer without returning it', async () => {
+  const {el, api, calls, claim} = await browserViewer({
+    status: {state:'pending', target:'browser', client:'Pickle', space_id:'s1', name:'work', page:'p1'},
+    claim: {session:'first', target:'browser', client:'Pickle', page:'p1'},
+  });
+  await claim();
+  assert.equal(el.spaceBadge.textContent, 'work');
+  api.status = {state:'idle'};
+  api.spaces = {spaces:[{space_id:'personal',state:'idle'},{space_id:'s1',state:'owner_disconnected',name:'work'}]};
+  await el.switchSpace.onclick();
+  assert.equal(el.spaces.children[0].children[0].textContent, JSON.parse(strings).take_personal);
+  assert.deepEqual(calls.slice(-3).map(c=>c.op), ['disconnect','status','spaces']);
+  assert.equal(calls.find(c => c.op === 'disconnect').session, 'first');
+  assert.ok(!calls.some(c => c.op === 'release' || c.op === 'end'));
+});
+
+test('switching spaces tolerates an already-disconnected viewer session', async () => {
+  const {el, api, calls, claim} = await browserViewer({
+    status: {state:'pending', target:'browser', client:'Pickle', space_id:'s1', name:'work', page:'p1'},
+    claim: {session:'first', target:'browser', client:'Pickle', page:'p1'},
+  });
+  await claim();
+  api.disconnect = {status: 409, body: {error_code: 'disconnected', error: 'Viewer already closed.'}};
+  api.status = {state:'idle'};
+  api.spaces = {spaces:[{space_id:'personal',state:'idle'},{space_id:'s1',state:'owner_disconnected',name:'work'}]};
+  await el.switchSpace.onclick();
+  assert.equal(el.spaces.children[0].children[0].textContent, JSON.parse(strings).take_personal);
+  assert.deepEqual(calls.slice(-3).map(c=>c.op), ['disconnect','status','spaces']);
 });

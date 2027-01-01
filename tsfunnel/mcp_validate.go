@@ -20,6 +20,7 @@ const visiblePattern = "[^" + blankChars + "]"
 // A single # introduces an id. A second # is part of the id itself.
 const resourcePattern = "[^#" + blankChars + "]|#[\\s\\S]*#"
 const codePattern = `[^\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`
+const spaceIDPattern = "^s[a-z0-9]{1,32}$"
 const fileIDPattern = "^[A-Za-z0-9_-]{1,128}$"
 const shaPattern = "^[a-f0-9]{64}$"
 
@@ -65,6 +66,11 @@ func buildContracts() map[string]argumentContract {
 	find := selectorFields()
 	find["within"], find["index"], find["max"], find["settle"] = withinProp, indexProp, bounded(1, 200, 50, ""), settleProp
 	register("find", schema(nil, find))
+	readText := selectorFields()
+	readText["node_id"], readText["within"], readText["index"] = nodeProp, withinProp, indexProp
+	readText["take"] = withDefault(enumProp("", "text", "desc", "hint"), "text")
+	readText["max_text_len"] = bounded(1, 8192, 4000, "Unicode code points.")
+	register("read_text", schema(nil, readText))
 	return contracts
 }
 
@@ -229,6 +235,10 @@ func checkProperty(path, key string, v any, p map[string]any) string {
 		case pagePattern:
 			if !pageLabel.MatchString(s) {
 				return path + " must be a page label such as p1."
+			}
+		case spaceIDPattern:
+			if !browserID.MatchString(s) {
+				return path + " must be a space_id from browser.listSpaces()."
 			}
 		case fileIDPattern:
 			if !isValidFileID(s) {

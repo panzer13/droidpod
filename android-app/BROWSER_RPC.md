@@ -20,8 +20,9 @@ The owner takes control on `/take` or in the private Android viewer.
 An action of the other kind, or one that does not exist, fails with
 `owner_control`.
 
-`browser_open`, `browser_goto`, `browser_back`, `browser_reload` and
-`browser_wait` may use a `deadline_ms` of up to 45,000. All others are cut to
+`browser_open`, `browser_goto`, `browser_back`, `browser_reload`,
+`browser_wait`, `browser_upload` and `browser_save_download` may use a `deadline_ms`
+of up to 45,000. All other browser actions are cut to
 15,000, `browser_owner_tab` included. A page counts as loaded after 20 seconds
 at the latest, or one second before the deadline.
 
@@ -35,25 +36,24 @@ When `browser_status` reports `available: false`, check `reason`:
 
 Success is `{"ok": true, ...}`. Failure is `{"error_code", "error", "outcome"?}`:
 
-- `outcome: "sent"`: `browser_click`, `browser_type`, `browser_paste`, `browser_press`, `browser_scroll`,
-  `browser_evaluate`, `browser_cdp` or `browser_owner_input` was delivered once.
+- `outcome: "sent"`: `browser_click`, `browser_type`, `browser_paste`, `browser_upload`, `browser_save_download`, `browser_press`, `browser_scroll`,
+  `browser_evaluate`, `browser_cdp`, `browser_owner_input`, `browser_owner_dialog` or `browser_owner_file` was delivered once.
   With `evaluate_failed`, `cdp_failed` or `output_too_large` it was delivered as
-  well and may have changed the page. Such an answer has no `task`.
+  well and may have changed the page. Such an answer has no `space`.
 - `outcome: "not_sent"`: refused, nothing happened.
 - `outcome: "unknown"`: it may have reached the page. Look first, never repeat.
 - No `outcome`: a page did not load, or something could not be read.
 
-Every agent action but `browser_status`, `browser_touch`, `browser_release` and `browser_invite`
-also answers with the task as it is by now:
+Every agent action except status, list, touch, stage, release and invite also returns a Space summary.
 
 ```json
-"task": {"task_id": "...", "state": "ready",
+{"space": {"space_id": "s123", "name": "work", "busy": false, "state": "ready",
          "tabs": [{"label": "p1", "openedBy": "agent"},
                   {"label": "p2", "openedBy": "site", "opener": "p1"}],
-         "newPages": ["p2"], "blockedPopups": 1, "returnedPage": "p1"}
+         "newPages": ["p2"], "blockedPopups": 1, "returnedPage": "p1", "snapshot_required": true}}
 ```
 
-For more than 50 tabs, `task.tab_count` gives the total and `task.tabs` lists
+For more than 50 tabs, `space.tab_count` gives the total and `space.tabs` lists
 the active page first and then the most recently used pages, up to 50 in all.
 The separate `browser_tabs` inventory includes every label. Owner views include
 all tabs. For large lists the remote owner sees up to 32 code points per title.
@@ -61,19 +61,19 @@ all tabs. For large lists the remote owner sees up to 32 code points per title.
 
 `newPages` and `blockedPopups` are told once and left out when there is nothing
 to tell. `returnedPage` stays until the client has taken a snapshot of that
-page or the tab closes. An input that was sent and interrupted right after has no `task`.
+page or the tab closes. An input that was sent and interrupted right after has no `space`.
 
 `state` is `idle`, `ready`, `waiting_for_owner`, `owner_active`,
 `owner_disconnected` or `owner_tabs` (the agent released, and tabs of the
-owner's are still open). Retained tabs stay private. A new browser task gets
-`busy` while these tabs remain open.
-A ready task expires after ten idle minutes. Invitations and owner turns suspend expiry.
-During a run, Go renews the task every three minutes, including while the script
+owner's are still open). Retained tabs stay private and occupy a Space slot.
+A ready space expires after ten idle minutes. Invitations and owner turns suspend expiry.
+During a run, Go renews the space every three minutes, including while the script
 works on the phone. A continuation renews it at the start as well. Passive
 status checks do not renew it.
 Every sealed browser envelope includes `auth_gen`. Android checks this generation and
-single-client revocations under the task lock before an initial open. Local Stop and Clear
-send the ended `task_id` to `/control/browser-ended`. A late completion cannot cancel a new reservation.
+single-client revocations before creating a Space. Local End sends its `space_id` to
+`/control/browser-ended`. Stop, disable and Clear send `*` for a global stop.
+A late completion cannot cancel a new reservation.
 Only owner tab lists include titles. Sensitive snapshot nodes omit `value`.
 WebKey accepts Enter, Tab, Escape, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft,
 ArrowRight, Home, End, PageUp, PageDown and Space.
@@ -82,30 +82,42 @@ ArrowRight, Home, End, PageUp, PageDown and Space.
 
 | Action | Arguments (`?` optional, `=` default) | Adds to the answer |
 | --- | --- | --- |
-| `browser_status` | | `available`, `reason?`, `busy`, `state`, `take_blocked?`, `task?` |
-| `browser_open` | `url`, `mode?="mobile"`, `task_id?` | `page` |
-| `browser_touch` | `task_id` | Renews idle time for this run without consuming popup receipts. Returns only `ok`. |
-| `browser_tabs` | `task_id` | `tabs` |
-| `browser_goto` | `task_id`, `page`, `url` | final `url`, `title` |
-| `browser_back`, `browser_reload`, `browser_close` | `task_id`, `page` | |
-| `browser_resize` | `task_id`, `page`, `mode` | |
-| `browser_snapshot` | `task_id`, `page` | `page`, `url`, `title`, `nodes`: `[{role, name, ref?, checked?, disabled?, href?, value?}]`, `truncated` |
-| `browser_find` | `task_id`, `page`, `target` | `page`, `nodes` (at most 50), `truncated` |
-| `browser_read_field` | `task_id`, `page`, `target` | `value` (20,000 characters), `truncated` |
-| `browser_click` | `task_id`, `page`, `target` | `outcome`, `popups`: `[{label, openedBy, opener}]`, `blockedPopups?` |
-| `browser_type` | `task_id`, `page`, `target`, `text` (10,000 characters), `submit?=false` | the same, optional Enter after typing |
-| `browser_paste` | `task_id`, `page`, `target?` | the same popup receipt, no clipboard data |
-| `browser_press` | `task_id`, `page`, `key` (WebKey) | the same |
-| `browser_scroll` | `task_id`, `page`, `direction`: `up` or `down`, `target?` | the same, `moved` |
-| `browser_wait` | `task_id`, `page`, `target`, `state?="visible"` or `"hidden"`, `timeout_ms?=10000` (30,000) | |
-| `browser_screenshot` | `task_id`, `page`, `format?="jpeg"` or `"png"` | `mime_type`, `base64`, `image_width`, `image_height` |
-| `browser_evaluate` | `task_id`, `page`, `script`, `arg?` | `outcome`, `json?` |
-| `browser_cdp` | `task_id`, `page`, `method`, `params?={}` | `outcome`, `json` |
-| `browser_release` | `task_id` | `owner_tabs`: how many tabs the owner keeps |
-| `browser_invite` | `task_id`, `page` | `state`: `waiting_for_owner` |
+| `browser_status` | | `available`, `reason?`, `max_spaces`, `active_spaces_count`, `spaces` |
+| `browser_space_list` | | Same client-filtered inventory as status. |
+| `browser_space_use_or_create` | `name` | `space`, `created` |
+| `browser_space_rename` | `space_id`, `name` | `space` |
+| `browser_open` | `url`, `mode?="mobile"`, `space_id?` | `page` |
+| `browser_touch` | `space_id` | Renews idle time for this run without consuming popup receipts. Returns only `ok`. |
+| `browser_tabs` | `space_id` | `tabs` |
+| `browser_downloads` | `space_id` | `downloads`: `[{name, file_id, size_bytes, status}]` in start order |
+| `browser_goto` | `space_id`, `page`, `url` | final `url`, `title` |
+| `browser_back`, `browser_reload`, `browser_close` | `space_id`, `page` | |
+| `browser_resize` | `space_id`, `page`, `mode` | |
+| `browser_snapshot` | `space_id`, `page` | `page`, `url`, `title`, `nodes`: `[{role, name, ref?, checked?, disabled?, href?, value?}]`, `truncated` |
+| `browser_find` | `space_id`, `page`, `target` | `page`, `nodes` (at most 50), `truncated` |
+| `browser_read_field` | `space_id`, `page`, `target` | `value` (20,000 characters), `truncated` |
+| `browser_click` | `space_id`, `page`, `target` | `outcome`, `popups`: `[{label, openedBy, opener}]`, `blockedPopups?` |
+| `browser_type` | `space_id`, `page`, `target`, `text` (10,000 characters), `submit?=false` | the same, optional Enter after typing |
+| `browser_stage` | `space_id`, `file_id`, either `name`, `size`, `offset`, `data` or `cancel:true` | `ok` only, no page input |
+| `browser_save_download` | `space_id`, `file_id`, `path` | `outcome`, no file data |
+| `browser_upload` | `space_id`, `page`, `target`, exactly one of `file_id`, `name`, `path` | popup receipt, no file data |
+| `browser_paste` | `space_id`, `page`, `target?` | the same popup receipt, no clipboard data |
+| `browser_press` | `space_id`, `page`, `key` (WebKey) | the same |
+| `browser_scroll` | `space_id`, `page`, `direction`: `up` or `down`, `target?` | the same, `moved` |
+| `browser_wait` | `space_id`, `page`, `target`, `state?="visible"` or `"hidden"`, `timeout_ms?=10000` (30,000) | |
+| `browser_screenshot` | `space_id`, `page`, `format?="jpeg"` or `"png"` | `mime_type`, `base64`, `image_width`, `image_height` |
+| `browser_evaluate` | `space_id`, `page`, `script`, `arg?` | `outcome`, `json?` |
+| `browser_cdp` | `space_id`, `page`, `method`, `params?={}` | `outcome`, `json` |
+| `browser_release` | `space_id` | `owner_tabs`: how many tabs the owner keeps |
+| `browser_invite` | `space_id`, `page` | `state`: `waiting_for_owner` |
 
-- `browser_open` without `task_id` starts the one task there can be. The id is
-  random and works only for the client that started it.
+- `browser_open` without `space_id` creates an unnamed Space. Agent IDs match
+  `^s[a-z0-9]{1,32}$`. The phone allows 16 Agent Spaces plus `personal`.
+  Only the total count is shared. Agents never see Personal or another client's rows.
+- Names are unique per client and contain 1–64 printable code points on one
+  line without URLs. Never log them. Name lookup and creation are atomic.
+  One script can bind one Space. A second run in it receives `busy`.
+  `space_limit` means all slots are occupied. Rename collisions return `space_name_taken`.
 - `mode` is `mobile` (390 x 844, the default for open) or `desktop` (1440 x 900).
 - `target` accepts a snapshot reference as `"@5"` or `{"ref":"@5"}`, an exact
   role and accessible name such as `{"role":"button","name":"Save"}`, or a
@@ -113,7 +125,7 @@ ArrowRight, Home, End, PageUp, PageDown and Space.
   An action takes only a single match.
 - A reference is good for one page, one document and that page's newest
   snapshot. A navigation, a resize, another snapshot or a turn of the owner's
-  ends it. No reference is given twice in a task.
+  ends it. No reference is given twice in a space.
   If the page navigates before dispatch, the input fails with `stale_ref`.
 - A snapshot holds up to 400 visible nodes. Short ordinary field values may appear.
   Fields recognized as sensitive never include a value.
@@ -127,6 +139,53 @@ ArrowRight, Home, End, PageUp, PageDown and Space.
 - `browser_type` replaces a field's contents or selects an option by text.
   With `submit:true`, a sensitive target is refused with `sensitive_field`
   before typing. Enter also checks the focused field before dispatch.
+- `browser_stage` carries raw HTTP uploads for the browser over the sealed link.
+  Go assigns a random `upload_` handle. Each chunk has a basename, total byte
+  size, contiguous byte offset and up to 512 KiB encoded as unpadded base64url.
+  Go checks the optional SHA-256 before sending the last chunk. Android checks
+  the Space, caller and generation on each request. Cancellation releases only
+  the named reservation, even while the renderer is busy.
+  Unselected HTTP handles expire after five idle minutes.
+- `browser_downloads` lists only this client's live Space downloads. The engine
+  checks the page and download URLs, including redirects. An initial HTTP(S)
+  attachment from the blank bootstrap frame needs no committed site document.
+  A download navigation may leave the previous document in place. Poll the
+  inventory separately to observe completion. `size_bytes` counts received bytes.
+  Only `completed` files with matching on-disk size can be selected. Entries
+  start `in_progress`. Interrupted or oversized files become `failed`.
+  The Space holds at most 32 files and 512 MiB across downloads, HTTP staging
+  and selections. Progress callbacks check the remaining budget even without
+  a declared length. When the inventory fills, a new entry may replace a failure.
+  With no free file slot, the engine refuses the transfer before adding an entry.
+  Keep the source renderer live until the transfer finishes. Closing it cancels
+  pending transfers before disposal. A blank popup that received an attachment
+  wakes with an initialized `about:blank` frame so snapshots work without
+  repeating the request. Agent downloads stay in private cache by default.
+- `browser_save_download` copies a completed Space download to a new shared
+  path. Check the caller, Space and owner-enabled Android file access during
+  the copy and before publishing. The shared copy survives Space cleanup.
+- `browser_upload` implements `page.upload(target, {path})`, `page.upload(target, {name})` or
+  `page.upload(target, {file_id})`. A name matches exactly one download in
+  this Space, otherwise use the `download_` ID to disambiguate. Names are
+  sanitized basenames (128 code points, 240 UTF-8 bytes, no leading dot,
+  separators, controls, format characters or `..`). Never interpret a name
+  as a path or URI. A completed download remains reusable across documents.
+  A shared path requires the same owner grant and volume checks as the
+  sealed `shared_files` action. Stream one regular file into private staging
+  and recheck access at commit. Never send a shared path to the engine.
+  A complete `upload_` works once. The other sources use the same resolver
+  as `files get` for owner-confirmed `inbox_` items and the caller's live
+  `file_` handles (HTTP upload, inline write or phone screenshot). Check expiry,
+  removal, caller and screenshot guard again at selection.
+  CSS also matches hidden inputs and must identify one element.
+  The driver checks for an enabled, non-directory file input in its isolated
+  world. Only the driver can pass the private staged path to
+  `DOM.setFileInputFiles`, after checking the Space, document, URL and handle
+  again at commit. The site may immediately read and submit the file.
+  Check the site before retrying an uncertain input. Replacing the document
+  or closing the tab removes its copies. A resize, a same-document history
+  change or a refused navigation keeps them. Pause, revocation, handoff and Space end
+  cancel outstanding downloads and discard all browser copies.
 - `browser_paste` implements `page.paste(target?: WebTarget): BrowserReceipt`.
   It pins the target or focused editor, checks the clipboard locally, focuses
   an explicit target and rechecks focus, editability, document and policy before
@@ -141,18 +200,20 @@ ArrowRight, Home, End, PageUp, PageDown and Space.
   and sensitive editors (`sensitive_field`). Off permits both for paste.
   DroidPod secrets and Tailscale keys stay blocked. The site receives the text.
   Neither the text nor its length crosses the sealed link or enters logs.
-- A task holds up to 10,000 tabs including site windows. Labels are never
-  reused within a task. Each opener can create three site windows per rolling
-  five seconds. Up to eight automatic popups per opener and 32 per task may
+- All Spaces together hold up to 10,000 tabs including site windows. Labels are never
+  reused within a space. Each opener can create three site windows per rolling
+  five seconds. Up to eight automatic popups per opener and 32 per space may
   remain open. Further popups require a Chromium user gesture. Explicit owner
   and agent opens do not consume these allowances.
-- At most four renderers stay live. Before opening or waking a tab, the
-  manager flushes cookies and discards the least recently used inactive
-  renderer outside the active opener chains first. If only those chains
-  remain, an allocation can discard the most distant opener. The selected,
-  displayed and executing tabs and the tab being opened or restored stay live.
-  Memory pressure alone never discards their openers. A discard invalidates
-  refs and frames.
+- The four live renderers are shared. Each operation locks only its Space.
+  Acquire the pool lock after the Space lock, then the manager monitor for short
+  bookkeeping. Engine loads and waits run outside the monitor. Reserve the
+  renderer while opening or waking a page. Pin displayed and executing pages.
+  Evict the least recently used eligible inactive page in another Space first,
+  then in this Space, then a distant opener. Flush cookies and save navigation
+  state before detaching. Discard invalidates refs and frames. When all slots
+  are pinned, wait at most two seconds within the request deadline, then return
+  `busy` with `outcome: "not_sent"`.
   The label, opener, ownership, agent-use warning and mode survive.
 - Navigation state stays in memory only, up to 64 KiB per tab and 8 MiB in
   total. Older state falls back to the last URL. A wake checks that address
@@ -205,7 +266,8 @@ port. The engine is asked inside the app.
     `HeapProfiler`, `Memory`, `Preload`, `Profiler`, `PWA`, `Security`, `SystemInfo`,
     `Target`, `Tethering` and `Tracing`.
   - File and input methods include `DOM.setFileInputFiles`, `Input.dispatchDragEvent`,
-    `Input.setIgnoreInputEvents`, `Page.handleFileChooser` and `Page.setDownloadBehavior`.
+    `DOM.getFileInfo`, `Input.setIgnoreInputEvents`, `Page.handleFileChooser`,
+    `Page.setInterceptFileChooserDialog` and `Page.setDownloadBehavior`.
   - Network methods include `Network.setRequestInterception`,
     `Network.continueInterceptedRequest`, `Network.loadNetworkResource`,
     `Network.emulateNetworkConditions`, `Network.emulateNetworkConditionsByRule`
@@ -224,21 +286,28 @@ port. The engine is asked inside the app.
 
 | Action | Arguments | |
 | --- | --- | --- |
-| `browser_owner_status` | | |
-| `browser_owner_invite` | `page?` | Suspends the agent's task before the owner has confirmed. |
-| `browser_invite_end` | | Declined or expired: ends the agent's task. |
-| `browser_owner_begin` | `session`, `page?`, `task_id?`, `prepare_token?` | Takes control. Also how a lost connection comes back. See below. |
-| `browser_owner_frame` | `session`, `after?=0`, `wait_ms?=10000` | The next picture, see below. |
-| `browser_owner_tabs` | `session`, `offset?=-1` | At most 200 owner tab rows. The default offset follows the active tab. |
-| `browser_owner_input` | `session`, `page`, `document`, `seq`, `kind`, ... | One input, see below. |
-| `browser_owner_tab` | `session`, `op`, ... | `select`, `back`, `reload` or `close` with `page`; `goto` with `page`, `url`; `resize` with `page`, `mode`; `open` with `url`, `mode?="mobile"`. |
-| `browser_owner_disconnect` | `session`, `takeover?` | Nobody has the browser until the owner comes back or ends the task. |
-| `browser_owner_return` | `session`, `page`, `takeover?` | Gives the task back. Take a snapshot before input. A sleeping tab may first be replaced or closed under the [agent action rules](#agent-actions). |
-| `browser_owner_end` | `session?`, `takeover?` | Ends the task, closes all tabs and preserves site data. Any paired client may start a new task. |
-| `browser_revoke` | `client_id?` | Detaches that client, or all clients when omitted. A single revoke preserves the owner viewer. Revoke All also sends an unbound `take_end`. |
+| `browser_owner_status` | `space_id?` | All Spaces, plus details for the selected Space. |
+| `browser_owner_invite` | `space_id`, `page?` | Suspends the agent's space before the owner has confirmed. |
+| `browser_invite_end` | `space_id` | Declined or expired: ends the agent's space. |
+| `browser_owner_begin` | `space_id`, `session`, `page?`, `prepare_token?` | Takes control. Also how a lost connection comes back. See below. |
+| `browser_owner_frame` | `space_id`, `session`, `after?=0`, `wait_ms?=10000` | The next picture, see below. |
+| `browser_owner_tabs` | `space_id`, `session`, `offset?=-1` | At most 200 owner tab rows. The default offset follows the active tab. |
+| `browser_owner_input` | `space_id`, `session`, `page`, `document`, `seq`, `kind`, ... | One input, see below. |
+| `browser_owner_dialog` | `space_id`, `session`, `takeover`, `page`, `document`, `op`, `dialog?`, `text?` | Read or answer a site dialog, control playback or save a PDF. |
+| `browser_owner_file` | `space_id`, `session`, `takeover`, `page`, `document`, `chooser`, `op`, ... | Stage, select or cancel files for the current remote chooser. |
+| `browser_owner_tab` | `space_id`, `session`, `op`, ... | `select`, `back`, `reload` or `close` with `page`; `goto` with `page`, `url`; `resize` with `page`, `mode`; `open` with `url`, `mode?="mobile"`. |
+| `browser_owner_disconnect` | `space_id`, `session`, `takeover?` | Nobody controls the Space until the owner comes back or ends the space. |
+| `browser_owner_return` | `space_id`, `session`, `page`, `takeover?` | Gives the space back. Take a snapshot before input. A sleeping tab may first be replaced or closed under the [agent action rules](#agent-actions). |
+| `browser_owner_end` | `space_id`, `session?`, `takeover?` | Ends the Space, closes its tabs and preserves site data. Any paired client may start a new space. |
+| `browser_revoke` | `client_id?` | Ends this client's Spaces or all Agent Spaces when omitted. |
 
-Except for frames, tab inventory and input, owner actions answer with
-`available`, `reason?`, `state`, `client_id`, `task_id?`, `locked`, `used`,
+Owner status lists Personal and all Agent Spaces under `spaces`. Rows carry
+`kind`, `space_id`, `name`, `client_id`, `state`, `tab_count`, `active_origin`,
+`waiting` and `local`. Only unbound `browser_owner_end` accepts `space_id: "*"`
+to close all Spaces. Every viewer session and invitation belongs to one Space.
+
+Except for frames, tab inventory, dialogs, file operations and input, owner actions answer with
+`available`, `reason?`, `state`, `client_id`, `space_id?`, `locked`, `used`,
 `tabs`, `page?` with `origin?` for the page in view, `prepare_token?` and
 `takeover?`. The begin and tab commands substitute `tabs_version` and
 `tab_count` for `tabs`. Ready status identifies the active page.
@@ -250,11 +319,11 @@ An empty-session browser end cannot terminate an active local turn.
 
 ### Taking over, and who may end it
 
-1. `browser_owner_invite` or `browser_owner_status` answers with `task_id` and
-   `prepare_token`. Show the owner that task, and pass both to
-   `browser_owner_begin` when they confirm. The token is good until the task
-   changes hands or ends, and for one successful begin. A task that has ended
-   is `task_not_found`, a token that is over `stale_input`; the agent that is at
+1. `browser_owner_invite` or `browser_owner_status` answers with `space_id` and
+   `prepare_token`. Show the owner that space, and pass both to
+   `browser_owner_begin` when they confirm. The token is good until the space
+   changes hands or ends, and for one successful begin. A space that has ended
+   is `space_lost`, a token that is over `stale_input`; the agent that is at
    work by then is not disturbed. Both arguments may be left out, and then
    nothing is compared.
 2. `browser_owner_begin` first cancels what the agent does, its page loads and
@@ -273,8 +342,7 @@ An empty-session browser end cannot terminate an active local turn.
    app runs. `browser_owner_disconnect`, `browser_owner_return` and
    `browser_owner_end` act on the turn of their `session` only. If they name a
    `takeover` as well, it has to be that turn's. Anything else is `owner_control`
-   and changes nothing: a viewer that comes late neither unlocks the profile nor
-   lets agents back to the phone while another turn is on.
+   and changes nothing. Other Spaces and phone access continue independently.
 
 `browser_owner_tabs` returns `offset`, `tab_count`, `tabs_version` and `tabs`.
 Offsets run from 0 to 9,999. A missing range after a close follows the
@@ -286,9 +354,12 @@ inventory. If a tab command returns `busy`, the viewer keeps the session and use
 the returned `version` to resume the stream without replaying the command.
 An idle response includes `unchanged: true`, current `page` and
 `origin`, and `wake_failed: true` if the selected tab failed to wake.
+A user-gesture popup from the active tab takes the remote view immediately and
+returns to its opener when closed; automatic popups stay in the tab list without
+taking focus.
 A new picture has an `id` greater than `after` and includes `page`, `document`,
 `origin`, `mime_type`, `base64`, `image_width` and `image_height`.
-One pixel is one CSS pixel. A picture
+One pixel is one viewport pixel (one CSS pixel when page scale is 1). A picture
 that was drawn before a navigation, a resize or a change of the page in view is
 never delivered after it.
 
@@ -302,11 +373,74 @@ arrive when a page has only changed its own address.
 | --- | --- |
 | `touch` | `phase`: `down`, `move`, `up` or `cancel`; `x`, `y`; `pointer?=0` |
 | `mouse` | `phase`, `x`, `y` |
+| `context` | `x`, `y` for one right click |
 | `wheel` | `x`, `y`, `dx`, `dy`; a positive `dy` moves down the page |
 | `key` | `key`: `enter`, `tab`, `backspace`, `delete`, `escape`, `left`, `right`, `up`, `down`, `home`, `end`, `page_up`, `page_down`, `space` |
 | `compose` | `text` still being put together, such as a Korean syllable; replaces the one before |
 | `commit` | `text` that is finished; takes the place of what was composed |
 | `finish_composing`, `cancel_composing` | |
+
+### Remote dialogs and media
+
+A frame, including an idle frame, can announce a one-use `dialog` and
+`dialog_document`. A script may block the first paint, so the document comes
+from the pending dialog. The owner can use `POST /take/api/dialog` for the
+current session, turn, page and document. Only `op: "show"` returns the
+prompt's `detail` with its kind, plain-text message, initial value, verified
+script origin if known, selection labels and indices or picker constraints.
+A missing script origin means embedded content. The top-level origin alone
+does not identify an embedded frame.
+
+- `accept` and `cancel` consume that dialog once. For `accept`, `text` is the
+  prompt answer, a comma-separated list of distinct enabled row indices in
+  ascending order, an HTML date, time, local date and time, week, month or
+  RGB color, `image` for a context-menu download, or empty for confirmation.
+  The app checks ranges, step and the original document at delivery.
+  A selection has at most 2,000 rows and 64,000 UTF-16 units of labels.
+- Only one file or site prompt can wait at once. A site prompt expires after
+  five minutes. Leaving the tab, changing documents or losing control cancels
+  the prompt without returning control to the agent.
+- Without a dialog ID, `sound`, `mute`, `pdf` and `exit_fullscreen` refer to
+  the document of the displayed picture. Audio starts off. While enabled,
+  `sound: true` and optional `audio` carry up to 200 ms of the selected tab's
+  playback as Base64 mono 16 kHz signed little-endian 16-bit PCM per frame.
+  Old samples can be dropped. Switching documents or turns stops the stream.
+- Confirmed downloads and PDFs go to the phone's Downloads. The browser
+  checks the remote turn and tab before publishing. A frame can report
+  `download` as `saved` or `failed`. A successful command acknowledges
+  dispatch only. A second PDF request during generation on that tab returns
+  `busy` with `outcome: "not_sent"`.
+
+### Remote file selection
+
+A file input on the selected remote tab can add `chooser` to an owner frame,
+including an unchanged frame. It holds a one-use `id`, `document`, bounded
+`accept` hints, `multiple`, `max_files` and `max_bytes`. The frame origin is the
+top-level site. An embedded frame may be the actual recipient. Scripts on
+the page can read the selected files. The viewer requires a separate owner
+decision before sending any bytes.
+
+`POST /take/api/file` uses the same origin, owner session, viewer and command
+checks as other viewer inputs. The viewer names the page, document and chooser
+ID. Go supplies the takeover number and sends each operation over the sealed
+link. Each successful operation returns `ok` and `outcome: "sent"`.
+
+| `op` | Additional arguments | Effect |
+| --- | --- | --- |
+| `chunk` | `index`, `name`, `size`, `offset`, `data` | Append up to 512 KiB of bytes in order, encoded as unpadded base64url. File indices and byte offsets start at zero. One empty chunk represents an empty file. |
+| `select` | `count` | Require exactly that many complete files and recheck the turn, chooser, renderer and document at delivery. |
+| `cancel` | | Cancel the callback and discard partial files. |
+
+Android accepts leaf names only and allocates a separate private cache
+directory for each file. Chromium receives read-only content URIs from a
+non-exported provider. Live selections share a limit of 32 files and 512 MiB.
+A pending request expires after five idle minutes or on a tab or document
+change. Selected files stay readable for a later form submission until the
+document is replaced, the tab closes or the viewer leaves. Disconnect, Pause,
+return and end discard pending and selected files. Startup removes leftovers
+after process death. No file is added to Downloads or the MCP file store.
+Only the owner can answer this chooser. Agent uploads use a separate input
+during the agent turn. The DevTools restrictions above still apply.
 
 ## On the phone
 
@@ -317,7 +451,7 @@ None of this can be changed over this link or MCP.
   a turn of the owner's included. `available` is then `false` with the `reason`
   `disabled_by_owner`, and `browser_open`, `browser_owner_begin` and opening a tab
   fail with `browser_unavailable`.
-- **Floating browser preview** defaults to on. While an agent task is ready
+- **Floating browser preview** follows a waiting Space first, then the most recently active Space. While an agent Space is ready
   or waiting, Accessibility can show a secure, card-sized overlay on an awake,
   unlocked phone. Browser-only and mixed runs use the same path. No background
   activity launch or phone lease check is involved. The preview borrows raw
@@ -325,7 +459,7 @@ None of this can be changed over this link or MCP.
   host. Long hosts are truncated at the start to keep the suffix visible.
   Missing or sleeping renderers show a placeholder. The preview requests
   frames on watch changes and agent actions. Its border stays static at
-  rest. Watching never wakes a tab, renews a task or claims a turn.
+  rest. Watching never wakes a tab, renews a space or claims a turn.
   The preview is excluded from phone trees and removed before phone actions
   and captures, including nested calls. A removal timeout prevents the call.
   The preview can return one second after the last call finishes.
@@ -334,54 +468,53 @@ None of this can be changed over this link or MCP.
   With the guard enabled, a background check must identify every app window
   before showing or expanding the card. A timeout or unknown app hides it
   until a retry succeeds. Ending phone-only Take Control restores the preview
-  if the browser task is still ready or waiting.
+  if the browser space is still ready or waiting.
   Tap to open the private viewer, drag to reposition or tap **×** to hide
-  only this task. Ending the task or disconnecting Accessibility stops the
+  only this space. Ending the space or disconnecting Accessibility stops the
   frame listener and polling.
 - **DroidPod Browser** in the launcher and **Open browser** on Home, in Settings
   and in the ongoing notification open the same private activity in its own
-  task. The launcher discards all incoming data and extras. Phone tools see
+  Android activity. The private preview intent selects a Space. Phone tools see
   only the main DroidPod entry so an app launch cannot claim a browser turn.
   The watch view uses a local listener that borrows raw pixels on the UI
   thread at up to 15 fps. The JPEG stream is
   independent. Watching consumes no agent observations. The control indicator
   reuses the phone overlay and maps viewport points through the current zoom,
-  pan and window position. The glow stays on while the visible task is ready.
+  pan and window position. The glow stays on while the visible space is ready.
   The interactive pill supplies the only label. Takeover, pause, leaving the
   viewer or disabling the indicator stops the glow. Android autofill reaches
   page fields on native surfaces only and skips the address bar.
   The tab sheet shows which tabs an agent has used.
   A dismissible warning appears only on those tabs during local control.
   Popups inherit this flag. **New tab** starts without it.
-- **Take control** and **Return to agent** use the same persisted Android hold and
+- **Take control** and **Return to agent** use the same in-memory Android hold and
   transition lock as a remote viewer. The app sends `claim` or `return` with
-  the resulting prepare token, task ID and return page to the sealed
+  the resulting prepare token, space ID and return page to the sealed
   `POST /control/browser-local`. Go checks Android's current status under
   the viewer operation lock, retires invitations and reservations on claim,
   and requires a fresh snapshot on return. A local turn has no remote session
   or heartbeat. Leaving the activity detaches the display and preserves the hold. If a local claim
-  fails before control changes hands, a previously ready task resumes and
+  fails before control changes hands, a previously ready space resumes and
   requires a fresh snapshot. An existing invitation stays pending.
   Failed receipts are retried at control sync. **Return to agent** and **End**
   also retry after one second, doubling the delay up to 30 seconds.
-  **End** and a return whose task has since expired use
-  `/control/browser-ended` with the original task ID.
-- **Stop** ends what is open like `browser_owner_end` without a `session`.
+  **End** and a return whose space has since expired use
+  `/control/browser-ended` with the original space ID.
+- **Stop all** closes all Spaces including Personal.
 - **Clear** does the same, then deletes cookies and site data.
 
-The app sends the ended task ID to `tsfunnel`. If the control link is down, the
-next attempt to start a task checks the actual state on Android.
+The app sends the ended space ID to `tsfunnel`. If the control link is down, the
+next attempt to start a space checks the actual state on Android.
 
 ## Local rendering and handoff
 
-Opening the private Android viewer from idle is passive. The first URL,
-Google search or **New tab** starts solo browsing. With no agent task there
-is no control pill, persisted takeover or phone block. The foreground browser
-remains `protected_ui`. Closing the last local tab restores idle. A previous
-locked session with no tabs can be ended explicitly from the start screen.
+The Space switcher pins Personal first. A URL, search or **New tab** there
+starts solo browsing. Switching to another Space keeps any previous hold.
+The foreground browser remains `protected_ui`. Closing the last local tab
+restores idle.
 
 Watching, including during remote control, permits inspection gestures only.
-**Take control** persists the hold before enabling local input. A live
+**Take control** sets the hold before enabling local input. A live
 off-screen tab keeps its renderer, history, form state and page scripts.
 Only the selected foreground tab receives touch and keyboard input. The
 canvas fits the viewport above the keyboard, maps one finger to page
@@ -401,24 +534,34 @@ per side. A failed delivery resets the input connection without replaying text.
 
 **New tab** and solo browsing use a native Android surface for Autofill and
 fullscreen video. Switching between live tabs preserves both renderers.
-During an agent task, sleeping agent and site tabs wake off screen. Owner
+During an agent space, sleeping agent and site tabs wake off screen. Owner
 tabs and parked surfaces reopen on a native surface. All tabs share one
 profile, four renderer slots and the same URL checks. Popups from the
 selected page become active and inherit its warning about prior agent use.
 
-Only the foreground, unlocked local owner gets audio, page dialogs, file
-selection, context menus and confirmed external app links. A missing app can
-fall back to a checked web URL. Single and multiple selection lists use the
-viewer's secure dialog. Native date, time and color pickers are cancelled.
-Pages cannot launch Android printing or the engine's account chooser.
-A file choice can return before the viewer resumes. Only the original
-activity, renderer, turn and document can receive it. A script dialog shows
-the calling frame’s verified origin or a generic embedded-content label.
-From the second script dialog in a document, the owner can suppress further
-dialogs until the next navigation. The browser
+The foreground, unlocked local viewer uses Android's document picker,
+secure site dialogs, selection lists, date, time and color controls, context
+menus and the Android print dialog. External app links require local
+confirmation. A missing app can fall back to a checked web URL. The engine's
+account chooser stays disabled. A file choice can return before the viewer
+resumes. Only the original activity, renderer, turn and document can receive
+it. A script dialog shows the calling frame’s verified origin or a generic
+embedded-content label. From the second script dialog in a document, the
+local owner can suppress further dialogs until the next navigation. The browser
 uses the device languages by default and preserves explicit request headers.
-Completed HTTP and HTTPS downloads appear in Android Downloads. Downloads
-from `blob:` and `data:` URLs are unsupported.
+
+Only a foreground native tab in solo browsing can ask to use the camera or
+microphone. The request must come from the displayed HTTPS origin. Each grant
+requires Android permission and a fresh local decision. If Android permission
+is missing, the site must ask again after the system prompt. A grant applies
+only to the current document. Leaving a tab with a grant or an active capture
+closes its renderer to stop capture. Remote viewers, agents and
+all other site permission requests are denied.
+
+Completed owner downloads appear in Android Downloads. HTTP and HTTPS addresses
+pass the usual URL checks. A download callback may also save a same-origin
+`blob:` or a `data:` resource from an allowed page. Neither scheme can open
+a document or frame.
 
 Native navigation returns once dispatched. The address bar and tab origins
 show only committed addresses. A popup's requested URL can be retried on
@@ -441,29 +584,25 @@ the owner hold. A background tab can retain a load error without blocking
 the return. A blocked background address is never loaded and its tab stays
 blank. The returned page keeps its label and the agent needs a new snapshot.
 Leaving the viewer or locking the phone never returns control. **End**
-(**End task** in the remote viewer) closes all tabs. Local touch and keyboard
+(**End space** in the remote viewer) closes its tabs. Local touch and keyboard
 events stay on the phone.
 
 ## What always holds
 
-- During a browser takeover (`locked`, including disconnects),
-  agents are kept out of the phone as well: the phone tools answer
-  `owner_control`, as during a Take Control of the phone. The two handoffs begin
-  and end separately. `take_end` without a `session`, the way out on the phone,
-  ends both.
-- All paired clients share Chromium site data. Pairing and token refresh never
-  depend on browser availability. The agent handles user permissions.
-  A live task requires the matching `caller_id` and `task_id`. Other clients
-  see `busy` without any task details. When Go evaluates browser status,
-  `take_blocked`, `owner_active` and `owner_disconnected` take precedence over
-  `busy` and return `owner_control`. Retained owner tabs without a hold still
-  return `busy`. A client ID is never saved with the profile.
-- `locked` records an owner hold before the first frame. A disconnect or restart
-  never returns control. Explicit return requires a fresh snapshot. Ending the
-  task retires its ID. **Cookies and site data → Clear** on the phone also wipes cookies and
-  site storage. After Stop, Clear or disabling the browser, the app sends a
-  sealed `POST /control/browser-ended`. Go checks for an idle browser with no
-  owner hold before discarding its cached task and browser invitations.
+- A takeover blocks agent access only to that Space. Phone tools, webhooks
+  and other Spaces remain available. Agents can read shared cookies even
+  during sign-in in Personal. Use Pause to stop all agents.
+- An Agent Space requires matching `caller_id` and `space_id`. Other clients get
+  `space_lost`. A waiting, active or disconnected hold denies page access with
+  `owner_control`. Only the owner may return or end a claimed Space.
+- Record the hold before the first frame. Disconnect never returns control.
+  Return requires a fresh agent snapshot. Only profile generation and use
+  survive Android process death. Tabs, holds, client IDs and names disappear.
+  **Clear** also deletes shared cookies and site storage. A global stop is
+  acknowledged only after Go checks Android's idle inventory.
+- Single-client revoke ends all Spaces created by that client. Revoke All
+  ends Agent Spaces and freezes remote Personal control. Global changes
+  invalidate in-flight operations before waiting on any renderer.
 - A pause refuses every agent action and `browser_owner_begin`, and
   disconnects a takeover viewer. Page loads and pressed buttons are cancelled in the
   engine. A stopped agent run cannot resume. JavaScript already sent to
@@ -535,16 +674,20 @@ stored, and only **Clear** on the phone removes that.
 ## Error codes
 
 Refusals: `invalid_args`, `invalid_url`, `blocked_scheme`, `blocked_address`,
-`protected_ui`, `paused`, `browser_unavailable`, `busy`, `tab_limit`, `task_not_found`,
+`protected_ui`, `paused`, `browser_unavailable`, `busy`, `tab_limit`, `space_limit`, `space_name_taken`, `space_lost`,
 `page_not_found`, `owner_tab`, `stale_ref`, `ambiguous_selector`, `no_match`,
-`snapshot_required`, `page_crashed`, `page_closed`, `waiting_for_owner`,
+`snapshot_required`, `page_crashed`, `page_closed`,
 `owner_control`, `stale_input`, `no_agent`, `node_disabled`, `not_editable`,
 `not_visible`, `obscured`, `sensitive_field`, `no_history`, `unsupported`,
 `clipboard_empty`, `clipboard_protected`, `clipboard_unavailable`, `invalid_state`,
 `accessibility_disabled`, `screen_off`, `device_locked`, `blocked_app`,
-`update_running`.
+`update_running`, `file_id_not_found`, `file_too_large`, `storage_permission_required`.
 
 Failures: `navigation_failed`, `navigation_timeout`, `page_changed`,
 `page_too_large`, `evaluate_failed`, `cdp_failed`, `output_too_large`,
 `wait_timeout`, `screenshot_failed`, `browser_failed`, `deadline_exceeded`,
 `request_cancelled`, `storage_error`, `internal_error`.
+
+For `browser_upload` or `browser_save_download`, an explicit `not_sent` with `storage_error` means
+staging failed before the page received the file. A missing receipt for
+this error leaves delivery unknown.

@@ -32,6 +32,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import me.hyunseob.droidpod.browser.BrowserDialog;
 import me.hyunseob.droidpod.browser.BrowserException;
 import me.hyunseob.droidpod.browser.BrowserSessionManager.State;
 import me.hyunseob.droidpod.browser.FakeBrowserEngine;
@@ -100,8 +101,9 @@ public class BrowserActivityTest {
         JSONObject args = new JSONObject(json);
         if (!action.startsWith("browser_owner_")) {
             args.put("_caller_id", "agent");
-            if (!action.equals("browser_open")) args.put("task_id", rpc.localView().status().task());
+            if (!action.equals("browser_open")) args.put("space_id", rpc.localView().status().task());
         }
+        if (action.startsWith("browser_owner_")) args.put("space_id", rpc.localView().status().task());
         return rpc.dispatch(action, args, until());
     }
 
@@ -306,8 +308,9 @@ public class BrowserActivityTest {
         open();
         assertTrue(TakeControl.enterAgent(ctx));
         try {
-            assertEquals("busy", assertThrows(BridgeException.class,
-                    () -> rpc.localTake(rpc.localView(), SystemClock.uptimeMillis() + 50)).code);
+            rpc.localTake(rpc.localView(), until());
+            assertTrue(rpc.localOwner());
+            rpc.localFinish(rpc.localView(), true, until());
         } finally {
             TakeControl.exitAgent();
         }
@@ -326,8 +329,8 @@ public class BrowserActivityTest {
         rpc.localTake(rpc.localView(), until());
         var held = rpc.localView();
         assertTrue(held.controlling());
-        assertTrue(TakeControl.browserHeld(ctx));
-        assertTrue(Prefs.browser(ctx).locked());
+        assertFalse(TakeControl.blocked(ctx));
+        assertTrue(rpc.localView().status().locked());
         assertTrue(call("browser_owner_status","{}").getBoolean("local"));
         assertEquals("owner_control", call("browser_owner_begin", "{session:'remote'}").getString("error_code"));
         assertEquals("owner_control", call("browser_owner_end", "{session:'local-phone'}").getString("error_code"));
@@ -451,7 +454,7 @@ public class BrowserActivityTest {
         BrowserActivity watch = show();
         server.answer("/control/browser-local", 503, "{}");
         rpc.localTake(rpc.localView(), until());
-        assertTrue(TakeControl.blocked(ctx));
+        assertFalse(TakeControl.blocked(ctx));
         server.takeRequests();
         server.answer("/control/browser-local", 200, "{\"ok\":true}");
         BrowserRpc.retryLocalChange();
@@ -471,7 +474,7 @@ public class BrowserActivityTest {
         settle();
         assertEquals(State.IDLE, rpc.localView().status().state());
         assertTrue(engine.tabs.isEmpty());
-        assertFalse(Prefs.browser(ctx).locked());
+        assertFalse(rpc.localView().status().locked());
         assertFalse(TakeControl.blocked(ctx));
         assertFalse(server.takeRequests().contains("/control/browser-local"));
         assertTrue(TakeControl.enterAgent(ctx));
@@ -483,13 +486,61 @@ public class BrowserActivityTest {
         assertFalse(rpc.localOwner());
     }
 
+    @Test public void sensorAccessNeedsASoloTabAndExplicitConsentEvenWithAndroidPermission() throws Exception {
+        BrowserActivity viewer = show();
+        settle();
+        submit(viewer, "example.org");
+        var tab = engine.last();
+        var ui = viewer.pagePrompts(tab.presentation);
+        assertNotNull(ui);
+        List<Boolean> answers = new java.util.ArrayList<>();
+        shadowOf(viewer.getApplication()).grantPermissions(android.Manifest.permission.CAMERA);
+        ui.capture("https://example.org", true, false, answers::add);
+        assertTrue(answers.isEmpty());
+        latest().getButton(-2).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(List.of(false), answers);
+        ui.capture("https://example.org", true, false, answers::add);
+        latest().getButton(-1).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(List.of(false, true), answers);
+        activity.pause().stop();
+        ui.capture("https://example.org", true, false, answers::add);
+        assertEquals(List.of(false, true, false), answers);
+    }
+
+    @Test public void localPickerReturnsAValidatedValueAndCancelsOnPause() throws Exception {
+        localCanvas();
+        var ui = activity.get().canvasPrompts();
+        List<String> answers = new java.util.ArrayList<>();
+        ui.picker(BrowserDialog.picker("date", 86400000, 0, 172800000, 86400000), answers::add);
+        latest().getButton(-1).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(List.of("1970-01-02"), answers);
+        ui.picker(BrowserDialog.picker("time", 60000, 0, 3600000, 60000), answers::add);
+        latest().getButton(-1).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(List.of("1970-01-02", "00:01"), answers);
+        ui.picker(new BrowserDialog("color", "", "", "#ffee55"), answers::add);
+        activity.pause().stop();
+        assertEquals(java.util.Arrays.asList("1970-01-02", "00:01", null), answers);
+    }
+
+    @Test public void offscreenTakeoverCannotGrantMediaPermissions() throws Exception {
+        localCanvas();
+        var ui = activity.get().canvasPrompts();
+        List<Boolean> answers = new java.util.ArrayList<>();
+        ui.capture("https://example.org", true, true, answers::add);
+        assertEquals(List.of(false), answers);
+    }
+
     @Test public void soloBrowsingLeavesThePhoneAvailableAndCloseAllRequiresConsent() throws Exception {
         BrowserActivity viewer = show();
         settle();
         assertTrue(ReflectionHelpers.<EditText>getField(viewer, "address").isFocused());
         submit(viewer, "example.org");
         assertTrue(rpc.localOwner());
-        assertFalse(Prefs.browser(ctx).locked());
+        assertFalse(rpc.localView().status().locked());
         assertFalse(TakeControl.blocked(ctx));
         PhoneAccessibilityService.instance = Robolectric.buildService(CountingService.class).create().get();
         try {
@@ -507,10 +558,11 @@ public class BrowserActivityTest {
         assertEquals(View.GONE, ReflectionHelpers.<View>getField(viewer, "pill").getVisibility());
         assertEquals(View.GONE, ReflectionHelpers.<View>getField(viewer, "end").getVisibility());
         for (int answer : new int[] { -2, -1 }) {
-            ReflectionHelpers.<ViewGroup>getField(viewer, "toolbar").getChildAt(2).performClick();
+            ReflectionHelpers.<ViewGroup>getField(viewer, "toolbar").getChildAt(3).performClick();
             ViewGroup sheet = ReflectionHelpers.getField(viewer, "sheet");
             ViewGroup panel = (ViewGroup) ((ViewGroup) sheet.getChildAt(0)).getChildAt(0);
-            TextView close = (TextView) panel.getChildAt(5);
+            assertEquals(viewer.getString(R.string.browser_print), ((TextView) panel.getChildAt(4)).getText());
+            TextView close = (TextView) panel.getChildAt(6);
             assertEquals(viewer.getString(R.string.browser_close_all), close.getText());
             close.performClick();
             assertFalse(engine.last().closed);
@@ -744,8 +796,8 @@ public class BrowserActivityTest {
                 }
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
             }
-            watch.pointer("p2", rpc.localView().document(), 110, 255, 1);
-            watch.pointer("p1", rpc.localView().document() + 1, 110, 255, 1);
+            watch.pointer(rpc.localView().status().task(), "p2", rpc.localView().document(), 110, 255, 1);
+            watch.pointer(rpc.localView().status().task(), "p1", rpc.localView().document() + 1, 110, 255, 1);
             assertNull(ReflectionHelpers.getField(overlay, "browserArrival"));
             // Another point during a glide must still land the first click.
             int[] first = canvas.screen(80, 200);
@@ -754,6 +806,7 @@ public class BrowserActivityTest {
             shadowOf(Looper.getMainLooper()).idle();
             assertEquals(first[0], (float) ReflectionHelpers.getField(cursor, "burstX"), 0f);
             ReflectionHelpers.<View>getField(watch, "primary").performClick();
+            latest().getButton(-1).performClick();
             assertFalse(ReflectionHelpers.getField(overlay, "shownHint"));
             assertNull(ReflectionHelpers.getField(overlay, "browserArrival"));
             settle();
@@ -775,15 +828,44 @@ public class BrowserActivityTest {
         assertNotNull(engine.last().frames);
     }
 
+    @Test public void personalBrowsingPreservesTheSelectedAgentHold() throws Exception {
+        open();
+        BrowserActivity viewer = show();
+        var original = rpc.currentSpace();
+        String id = original.id();
+        ReflectionHelpers.<View>getField(viewer, "primary").performClick();
+        latest().getButton(-1).performClick();
+        settle();
+        assertTrue(original.localOwner());
+        ReflectionHelpers.<View>getField(viewer, "spaceChip").performClick();
+        assertNotNull(ReflectionHelpers.getField(viewer, "sheet"));
+        var pick = ReflectionHelpers.ClassParameter.from(String.class, "personal");
+        ReflectionHelpers.callInstanceMethod(viewer, "switchSpace", pick);
+        settle();
+        submit(viewer, "https://personal.example/");
+        assertEquals("personal", rpc.currentSpace().id());
+        assertTrue(rpc.localOwner());
+        assertTrue(original.localOwner());
+        assertFalse(TakeControl.blocked(ctx));
+        ReflectionHelpers.callInstanceMethod(viewer, "switchSpace",
+                ReflectionHelpers.ClassParameter.from(String.class, id));
+        settle();
+        assertTrue(rpc.localOwner());
+        ReflectionHelpers.<View>getField(viewer, "primary").performClick();
+        settle();
+        assertEquals(State.READY, original.ownerStatus().state());
+        assertTrue(rpc.spaces().get(0).localOwner());
+    }
+
     @Test public void singleBarWatchRequiresExplicitClaimAndHidesOnReturn() throws Exception {
         open();
         BridgeState.update(e -> e.connectedClients = List.of(new BridgeState.ConnectedClient("agent", "Test Agent", 0)));
         BrowserActivity watch = show();
         float density = watch.getResources().getDisplayMetrics().density;
         LinearLayout toolbar = ReflectionHelpers.getField(watch, "toolbar");
-        assertEquals(3, toolbar.getChildCount());
+        assertEquals(4, toolbar.getChildCount());
         assertEquals(Math.round(52 * density), toolbar.getLayoutParams().height);
-        assertEquals(Math.round(48 * density), toolbar.getChildAt(1).getLayoutParams().width);
+        assertEquals(Math.round(48 * density), toolbar.getChildAt(2).getLayoutParams().width);
         EditText address = ReflectionHelpers.getField(watch, "address");
         assertEquals(2, ((ViewGroup) address.getParent()).getChildCount());
         assertEquals("example.org", address.getText().toString());
@@ -807,6 +889,7 @@ public class BrowserActivityTest {
         assertEquals(watch.getString(R.string.browser_take), primary.getText().toString());
         assertEquals(AgentOverlay.LABEL_DOT, primary.getCurrentTextColor());
         primary.performClick();
+        latest().getButton(-1).performClick();
         settle();
         assertTrue(rpc.localOwner());
         assertTrue(engine.last().visible);
@@ -873,6 +956,7 @@ public class BrowserActivityTest {
 
         View primary = ReflectionHelpers.getField(viewer, "primary");
         primary.performClick();
+        latest().getButton(-1).performClick();
         settle();
         assertSame(image, ReflectionHelpers.getField(canvas, "image"));
         assertSame(viewer, tab.localHost);
@@ -921,11 +1005,11 @@ public class BrowserActivityTest {
                 tab.inputs.subList(5, 18));
         active.keyboard(TextInput.NONE);
         assertFalse(ime.commitText("late", 1));
-        ReflectionHelpers.<ViewGroup>getField(viewer, "toolbar").getChildAt(2).performClick();
+        ReflectionHelpers.<ViewGroup>getField(viewer, "toolbar").getChildAt(3).performClick();
         ViewGroup menu = ReflectionHelpers.getField(viewer, "sheet");
         ViewGroup panel = (ViewGroup) ((ViewGroup) menu.getChildAt(0)).getChildAt(0);
-        assertEquals(viewer.getString(R.string.browser_reset_zoom), ((TextView) panel.getChildAt(5)).getText());
-        TextView keyboard = (TextView) panel.getChildAt(6);
+        assertEquals(viewer.getString(R.string.browser_reset_zoom), ((TextView) panel.getChildAt(6)).getText());
+        TextView keyboard = (TextView) panel.getChildAt(7);
         assertEquals(viewer.getString(R.string.browser_show_keyboard), keyboard.getText());
         keyboard.performClick();
         assertEquals(TextInput.TEXT, ReflectionHelpers.getField(canvas, "textInput"));
@@ -1287,6 +1371,7 @@ public class BrowserActivityTest {
         var first = engine.last();
         View primary = ReflectionHelpers.getField(viewer, "primary");
         primary.performClick();
+        latest().getButton(-1).performClick();
         settle();
         BrowserCanvasView canvas = ReflectionHelpers.getField(viewer, "canvas");
         BrowserPrompts ui = viewer.prompts(canvas);
@@ -1506,21 +1591,13 @@ public class BrowserActivityTest {
         assertTrue(BrowserDisplay.privateScreen());
     }
 
-    @Test public void recoveryReopensAddressEvenIfOnlyThePhoneBlockSurvived() throws Exception {
-        Prefs.saveBrowser(ctx, new me.hyunseob.droidpod.browser.BrowserSessionManager.Saved(1, true, false));
-        TakeControl.holdForBrowser(ctx, until());
+    @Test public void restartForgetsTheViewerAndRetainsTheProfile() throws Exception {
+        open();
+        rpc.localTake(rpc.localView(), until());
         BrowserRpc.replace(rpc = new BrowserRpc(ctx, engine));
         assertFalse(rpc.localView().status().locked());
-        BrowserActivity viewer = show();
-        View recover = ReflectionHelpers.getField(viewer, "recover");
-        EditText field = ReflectionHelpers.getField(viewer, "address");
-        assertFalse(field.isEnabled());
-        assertEquals(View.VISIBLE, recover.getVisibility());
-        recover.performClick();
-        settle();
-        assertFalse(TakeControl.browserHeld(ctx));
-        assertEquals(View.GONE, recover.getVisibility());
-        assertTrue(field.isEnabled());
+        assertTrue(Prefs.browser(ctx).used());
+        assertFalse(TakeControl.blocked(ctx));
     }
 
     @Test public void releaseWithAnOwnerTabKeepsViewerOpenWithoutHoldingPhone() throws Exception {
@@ -1541,15 +1618,11 @@ public class BrowserActivityTest {
         assertEquals(View.GONE, ReflectionHelpers.<View>getField(viewer, "pill").getVisibility());
     }
 
-    @Test public void invalidAddressStaysEditableAndRestartHoldCanBeEnded() throws Exception {
-        Prefs.saveBrowser(ctx, new me.hyunseob.droidpod.browser.BrowserSessionManager.Saved(1, true, true));
+    @Test public void invalidAddressStaysEditableAfterRestart() throws Exception {
+        Prefs.saveBrowser(ctx, new me.hyunseob.droidpod.browser.BrowserSessionManager.Saved(1, true));
         BrowserRpc.replace(rpc = new BrowserRpc(ctx, engine));
         BrowserActivity viewer = show();
-        View recovery = ReflectionHelpers.getField(viewer, "recover");
-        assertEquals(View.VISIBLE, recovery.getVisibility());
-        recovery.performClick();
-        settle();
-        assertFalse(Prefs.browser(ctx).locked());
+        assertFalse(rpc.localView().status().locked());
         EditText field = ReflectionHelpers.getField(viewer, "address");
         for (String text : List.of("file:///private", "localhost:3333", "javascript:1", "https://example.org:99999")) {
             submit(viewer, text);

@@ -66,6 +66,73 @@ public class PageDriverChromiumTest {
         page.show("<p>Nothing here</p>");
     }
 
+    @Test
+    public void exitFullscreenUsesTheIsolatedDocumentAndWaitsForExit() throws Exception {
+        page.show("<video></video>");
+        page.eval("document.exitFullscreen = () => { throw Error('page override'); }; void 0");
+        for (String target : List.of("document.querySelector('video')", "document.documentElement")) {
+            page.need("Runtime.evaluate", new JSONObject().put("expression", target + ".requestFullscreen()")
+                    .put("userGesture", true).put("awaitPromise", true).toString());
+            assertEquals(true, page.eval("document.fullscreenElement === " + target));
+            driver.exitFullscreen(op);
+            assertEquals(true, page.eval("document.fullscreenElement === null"));
+        }
+        driver.exitFullscreen(op);
+    }
+
+    @Test
+    public void directDownloadCanBeSelectedOnAnotherPage() throws Exception {
+        File root = java.nio.file.Files.createTempDirectory("browser-transfer-").toFile();
+        BrowserUpload storage = new BrowserUpload();
+        String csv = "item,count\ncoffee,2\n";
+        try (var source = new HeadlessChromium(HeadlessChromium.installed())) {
+            File dest = storage.download(root, "report.csv", csv.length());
+            String url = "https://reports.test/export";
+            source.serveAttachment(url, csv, dest.getParentFile());
+            JSONObject nav = source.need("Page.navigate", new JSONObject().put("url", url).toString());
+            assertTrue(CefriumBrowserEngine.navigationDownload(nav.toString()));
+            for (int i = 0; i < 250 && !dest.isFile(); i++) Thread.sleep(20);
+            assertTrue(storage.downloaded(csv.length()));
+            page.show("<input type=file id=report>");
+            driver.upload(null, "#report", storage.complete(1).get(0), op);
+            assertEquals("report.csv", page.eval("report.files[0].name"));
+            assertEquals(csv, page.eval("report.files[0].text()"));
+        } finally {
+            storage.discard();
+            java.nio.file.Files.delete(root.toPath());
+        }
+    }
+
+    @Test
+    public void uploadPinsOneFileInputIncludingAHiddenOne() throws Exception {
+        page.show("<input hidden type=file id=apk accept='.apk'><input type=file id=plain>"
+                + "<input type=file id=off disabled><input type=file id=dir webkitdirectory><input id=text>");
+        page.eval("window.events=[]; apk.oninput=()=>events.push('input'); apk.onchange=()=>events.push('change')");
+        File file = File.createTempFile("browser-test-", ".apk");
+        try {
+            java.nio.file.Files.write(file.toPath(), "test payload".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            driver.upload(null, "#apk", file, op);
+            assertEquals(file.getName(), page.eval("apk.files[0].name"));
+            assertEquals("test payload", page.eval("apk.files[0].text()"));
+            assertEquals("input,change", page.eval("events.join(',')"));
+            driver.upload(one("#plain"), null, file, op);
+            assertEquals("test payload", page.eval("plain.files[0].text()"));
+            for (String[] bad : new String[][] {
+                    {"#off", "node_disabled"}, {"#dir", "invalid_args"}, {"#text", "invalid_args"},
+                    {"input[type=file]", "ambiguous_selector"}, {"#gone", "no_match"}, {"[", "invalid_args"}}) {
+                BrowserException e = org.junit.Assert.assertThrows(BrowserException.class,
+                        () -> driver.upload(null, bad[0], file, op));
+                assertEquals(bad[0], bad[1], e.code);
+                if (bad[0].equals("#text") || bad[0].equals("#dir")) {
+                    assertTrue(e.getMessage(), e.getMessage().contains("file input"));
+                }
+            }
+            assertEquals("input,change", page.eval("events.join(',')"));
+        } finally {
+            file.delete();
+        }
+    }
+
     private List<Node> css(String css) throws BrowserException {
         return driver.find(new Locator(null, null, css), 50, op);
     }
@@ -332,7 +399,8 @@ public class PageDriverChromiumTest {
         visual.click(Mode.DESKTOP, one("#q"), op);
         visual.type(one("#q"), "test", false, op);
         assertTrue(visual.scroll(true, null, op));
-        Object center = page.eval("Math.floor(innerWidth / 2) + ',' + Math.floor(innerHeight / 2) + ',1'");
+        Object center = page.eval("Math.floor((visualViewport ? visualViewport.width * visualViewport.scale : innerWidth) / 2)"
+                + " + ',' + Math.floor((visualViewport ? visualViewport.height * visualViewport.scale : innerHeight) / 2) + ',1'");
         assertEquals(List.of("80,50,0", "80,50,0", center), events);
     }
 
@@ -414,6 +482,111 @@ public class PageDriverChromiumTest {
         assertFalse(seen(), seen().contains("hunter22"));
     }
 
+    @Test
+    public void clicksPassThroughPointerEventsNoneOwnPseudoElementsAndWrapperLabels() throws Exception {
+        page.show("""
+                <style>
+                  .spin { position: relative; width: 220px; }
+                  .spin::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+                  #own { position: relative; width: 160px; height: 40px; }
+                  #own::after { content: ''; position: absolute; inset: 0; }
+                  #buyCard { position: relative; cursor: pointer; width: 160px; height: 40px; }
+                  #buyCard::after { content: ''; position: absolute; inset: 0; }
+                  #peWrap { cursor: pointer; width: 160px; height: 40px; }
+                  #peSpan { pointer-events: none; }
+                  #blockedWrap { position: relative; width: 160px; height: 40px; }
+                  #cover { position: absolute; inset: 0; z-index: 5; }
+                </style>
+                <div class=spin>
+                  <button id=email onclick="window.hit.push('email')"><span>Continue with email</span></button>
+                </div>
+                <button id=own onclick="window.hit.push('own')">Own pseudo</button>
+                <button id=ceFalse aria-label="Save item" onclick="window.hit.push('ceFalse')">
+                  <span contenteditable=false>Save</span>
+                </button>
+                <div id=buyCard onclick="window.hit.push('buyCard')"><div id=cancelChild onclick="window.hit.push('cancelChild')">Cancel</div></div>
+                <div id=peWrap onclick="window.hit.push('peWrap')"><span id=peSpan>Pass through label</span></div>
+                <div id=blockedWrap>
+                  <button id=blocked onclick="window.hit.push('blocked')">Covered</button>
+                  <div id=cover></div>
+                </div>
+                <div id=clipBox style="position:relative;overflow:clip;cursor:pointer;height:20px;width:160px">
+                  <div style="height:120px"></div>
+                  <div id=clipped style="cursor:pointer" onclick="window.hit.push('clipped')"><span>Clipped</span></div>
+                </div>
+                <style>#clipBox::after { content: ''; position: absolute; inset: 0; }</style>
+                <div id=ariaCard style="position:relative;cursor:pointer;width:160px;height:40px" onclick="window.hit.push('ariaCard')">
+                  <div id=ariaCheck role=checkbox onclick="window.hit.push('ariaCheck')">Check me</div>
+                </div>
+                <div id=ariaCard2 style="position:relative;cursor:pointer;width:160px;height:40px" onclick="window.hit.push('ariaCard')">
+                  <div id=ariaFallback role="switch checkbox" onclick="window.hit.push('ariaFallback')">Toggle</div>
+                </div>
+                <div id=ariaCard3 style="position:relative;cursor:pointer;width:160px;height:40px" onclick="window.hit.push('ariaCard')">
+                  <div id=ariaUpper role=" CHECKBOX " onclick="window.hit.push('ariaUpper')">Upper</div>
+                </div>
+                <style>#ariaCard::after,#ariaCard2::after,#ariaCard3::after { content: ''; position: absolute; inset: 0; }</style>
+                <div style="position:relative;width:160px;height:40px">
+                  <button id=underForm style="width:160px;height:40px" onclick="window.hit.push('underForm')">Under</button>
+                  <form style="position:absolute;inset:0;margin:0"><output name=element style="display:block;width:160px;height:40px"></output></form>
+                </div>
+                <div id=ceHost contenteditable=true style="width:160px;height:40px" onclick="window.hit.push('ceHost')">
+                  <span>Editable child</span>
+                </div>
+                <button id=ceInner style="padding:0;border:0;width:160px;height:40px" onclick="window.hit.push('ceInner')">
+                  <span contenteditable=true style="display:block;width:160px;height:40px">Inner edit</span>
+                </button>
+                <script>window.hit = [];</script>""");
+        driver.click(Mode.DESKTOP, one("#email"), op);
+        driver.click(Mode.DESKTOP, one("#own"), op);
+        assertEquals("Save item", name("#ceFalse"));
+        driver.click(Mode.DESKTOP, one("#ceFalse"), op);
+        driver.click(Mode.DESKTOP, one("#ceHost"), op);
+        Node peNode = driver.snapshot(Mode.DESKTOP, 100, op).nodes().stream()
+                .filter(n -> "Pass through label".equals(n.name())).findFirst().orElseThrow();
+        driver.click(Mode.DESKTOP, peNode, op);
+        driver.settle(op);
+        assertEquals("email,own,ceFalse,ceHost,peWrap", page.eval("window.hit.join(',')"));
+        for (String blockedId : List.of("#blocked", "#clipped", "#buyCard > #cancelChild", "#ariaCheck", "#ariaFallback", "#ariaUpper", "#underForm", "#ceInner")) {
+            BrowserException ex = org.junit.Assert.assertThrows(blockedId, BrowserException.class,
+                    () -> driver.click(Mode.DESKTOP, one(blockedId), op));
+            assertEquals(blockedId, "obscured", ex.code);
+        }
+        assertEquals("refused targets never fired parent handlers",
+                "email,own,ceFalse,ceHost,peWrap", page.eval("window.hit.join(',')"));
+    }
+
+    @Test
+    public void pannedMobileVisualViewportRemainsClickable() throws Exception {
+        page.need("Emulation.setDeviceMetricsOverride",
+                "{\"width\":390,\"height\":844,\"deviceScaleFactor\":1,\"mobile\":true}");
+        try {
+            page.show("""
+                    <meta name=viewport content="width=1000,initial-scale=1">
+                    <div style="width:1000px;height:3000px;position:relative">
+                      <button id=far style="position:absolute;left:650px;top:1693px;width:100px;height:100px"
+                              onclick="window.farHit=true">Far</button>
+                    </div>""");
+            driver.click(Mode.MOBILE, one("#far"), op);
+            driver.settle(op);
+            assertEquals(true, page.eval("window.farHit === true"));
+            // Verify visual viewport was actually panned away from (0,0).
+            assertTrue((Boolean) page.eval("visualViewport.offsetLeft > 0 && visualViewport.offsetTop > 0"));
+        } finally {
+            page.need("Emulation.setDeviceMetricsOverride",
+                    "{\"width\":1440,\"height\":900,\"deviceScaleFactor\":1,\"mobile\":false}");
+        }
+    }
+
+    @Test
+    public void contenteditableElementsWithValuePropertyTakeText() throws Exception {
+        page.show("<ul><li id=li contenteditable=true>old</li></ul>"
+                + "<button id=btn contenteditable=true>old2</button>");
+        driver.type(one("#li"), "updated", false, op);
+        assertEquals("updated", page.eval("li.textContent"));
+        driver.type(one("#btn"), "renamed", false, op);
+        assertEquals("renamed", page.eval("btn.textContent"));
+    }
+
     private static JSONObject historyAt(int index) throws Exception {
         return historyAt(index, false);
     }
@@ -458,13 +631,15 @@ public class PageDriverChromiumTest {
         page.need("Page.reload", "{}");
         historyAt(2, true);
         assertEquals("#second", page.eval("location.hash"));
-        page.eval("history.back()");
+        // After reload, traversal can replace the execution context before
+        // Runtime.evaluate replies. Defer it and wait for the committed entry.
+        page.eval("void setTimeout(() => history.back(), 30)");
         historyAt(1);
         assertEquals("", page.eval("location.hash"));
-        page.eval("history.forward()");
+        page.eval("void setTimeout(() => history.forward(), 30)");
         historyAt(2);
         assertEquals("#second", page.eval("location.hash"));
-        page.eval("history.forward()");
+        page.eval("void setTimeout(() => history.forward(), 30)");
         historyAt(3);
         assertEquals("#third", page.eval("location.hash"));
     }
@@ -691,7 +866,7 @@ public class PageDriverChromiumTest {
             public String pasteText(long deadline) { throw new AssertionError(); }
             public BrowserSessionManager.Saved load() { return BrowserSessionManager.Saved.NEW; }
             public boolean save(BrowserSessionManager.Saved saved) { return true; }
-        });
+        }).new BrowserSpace();
         var call = new BrowserSessionManager.Call("agent", "", Long.MAX_VALUE, () -> false);
         var first = manager.open(call, "https://sleep.test/old", Mode.DESKTOP);
         call = new BrowserSessionManager.Call("agent", first.task(), Long.MAX_VALUE, () -> false);

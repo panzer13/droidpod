@@ -29,10 +29,13 @@
   <div id="ready" hidden>
     <div id="start">
       <div id="request" hidden><span>{{.T "label_client"}}</span> <bdi id="client"></bdi></div>
+      <bdi id="spaceName" hidden></bdi>
       <bdi id="site" dir="ltr" hidden></bdi>
       <p id="privacy">{{.T "take_privacy"}}</p>
+      <button id="watch" class="primary" hidden>{{.T "take_watch"}}</button>
       <button id="claim" class="primary">{{.T "take_claim"}}</button>
       <button id="chooseBrowser" hidden>{{.T "take_browser_choose"}}</button>
+      <div id="spaces" hidden></div>
       <button id="decline" hidden>{{.T "take_browser_decline"}}</button>
       <button id="recover" hidden>{{.T "take_browser_end"}}</button>
     </div>
@@ -47,7 +50,8 @@
 </main>
 <main id="viewer" hidden>
   <div id="browserBar" hidden>
-    <div class="identity"><bdi id="origin" dir="ltr"></bdi><span id="connection" role="status"></span>
+    <div class="identity"><button id="switchSpace" title="{{.T "take_spaces_switch"}}" aria-label="{{.T "take_spaces_switch"}}"><bdi id="spaceBadge"></bdi> ▾</button><bdi id="origin" dir="ltr"></bdi><span id="connection" role="status"></span>
+      <button id="webMore" aria-label="{{.T "take_web_media"}}" aria-expanded="false" aria-controls="mediaBar">⋯</button>
       <select id="tabRange" aria-label="{{.T "take_browser_tabs"}}" hidden></select>
     </div>
     <div class="decisions">
@@ -60,6 +64,12 @@
       <select id="tabs" aria-label="{{.T "take_browser_tabs"}}"></select>
       <button id="closeTab" aria-label="{{.T "take_browser_close"}}" title="{{.T "take_browser_close"}}">×</button>
       <button id="newTab">{{.T "take_browser_open"}}</button>
+    </div>
+    <div id="mediaBar" hidden>
+      <button id="webSound" aria-pressed="false">{{.T "take_web_sound"}}</button>
+      <button id="webFull">{{.T "take_web_full"}}</button>
+      <button id="webExit">{{.T "take_web_exit_video"}}</button>
+      <button id="webPDF">{{.T "take_web_pdf"}}</button>
     </div>
     <form id="openTab" hidden autocomplete="off">
       <input type="text" required id="address" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="https://" aria-label="{{.T "take_browser_address"}}">
@@ -85,6 +95,7 @@
           <span id="releaseLabel"></span>
         </button>
         <div id="nav">
+          <button id="takeOver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 2-3 6Z"/></svg><span>{{.T "take_claim"}}</span></button>
           <button id="back" data-action="back" aria-label="{{.T "take_back"}}" title="{{.T "take_back"}}"><svg viewBox="0 0 24 24"><path d="M18 4 5 12l13 8Z"/></svg></button>
           <button id="home" data-action="home" aria-label="{{.T "take_home"}}" title="{{.T "take_home"}}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg></button>
           <button id="recents" data-action="recents" aria-label="{{.T "take_recents"}}" title="{{.T "take_recents"}}"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
@@ -100,6 +111,31 @@
     <button id="send">{{.T "take_send"}}</button></div>
   </div>
 </main>
+<dialog id="siteDialog" aria-labelledby="siteTitle" aria-describedby="siteOrigin siteText">
+  <bdi id="siteOrigin" dir="ltr"></bdi>
+  <h2 id="siteTitle"></h2>
+  <p id="siteText" dir="auto"></p>
+  <select id="siteOptions" aria-labelledby="siteTitle"></select>
+  <input id="siteValue" aria-labelledby="siteTitle" maxlength="16384" autocomplete="off" spellcheck="false">
+  <p id="siteError" role="alert" hidden>{{.T "take_web_invalid"}}</p>
+  <fieldset id="siteButtons">
+    <button id="siteOpen">{{.T "take_web_link"}}</button>
+    <button id="siteCopy">{{.T "take_web_copy"}}</button>
+    <button id="siteOK" class="primary"></button>
+    <button id="siteCancel">{{.T "take_cancel"}}</button>
+  </fieldset>
+  <button id="siteEnd">{{.T "take_browser_end"}}</button>
+</dialog>
+<dialog id="fileDialog" aria-labelledby="fileLabel" aria-describedby="fileWarning">
+  <bdi id="fileSite" dir="ltr"></bdi>
+  <p id="fileWarning">{{.T "take_file_warning"}}</p>
+  <label id="fileLabel" for="filePicker">{{.T "take_file_choose"}}</label>
+  <input type="file" id="filePicker" autocomplete="off">
+  <progress id="fileProgress" aria-labelledby="fileLabel" hidden></progress>
+  <p id="fileError" role="alert" hidden></p>
+  <button id="fileSend" class="primary" disabled>{{.T "take_file_send"}}</button>
+  <button id="fileCancel">{{.T "take_cancel"}}</button>
+</dialog>
 <dialog id="confirm" aria-labelledby="return" aria-describedby="check">
   <div class="host"></div>
   <p id="check"></p>

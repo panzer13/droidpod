@@ -145,10 +145,10 @@
     <string name="action_copy_first_prompt">Copy first prompt</string>
     <string name="action_copy_setup_prompt">Copy setup prompt</string>
     <string name="clipboard_agent_prompt">Agent prompt</string>
-    <!-- Keep MCP tool names and OAuth protocol identifiers (RFC 8628, droidpod, status) untranslated. -->
-    <string name="prompt_setup_funnel">Help me connect my Android phone via DroidPod at %1$s using Streamable HTTP and OAuth (guide: https://hyunseob.github.io/droidpod/agent-setup.md). If there is no MCP connector menu or it fails, do not stop just because that menu is missing: check whether your shell or HTTP tool (such as curl or Python) can send HTTPS requests and save tokens privately in a workspace file (never in chat or logs), and if so use RFC 8628 Device Flow (register for urn:ietf:params:oauth:grant-type:device_code, request droidpod without a localhost callback, show the request code and verification link, poll for approval) to call MCP directly. Only if neither route works, guide me through connector settings and report which step failed. I will enter the pairing code only on the DroidPod consent page. Once authorized, call status and report any setup issues. If status succeeds and you support skills, offer to install the optional DroidPod skill (https://raw.githubusercontent.com/HyunSeob/droidpod/main/SKILL.md) once. Install it only with my explicit consent.</string>
-    <string name="prompt_setup_tailnet">Help me connect my Android phone via DroidPod at %1$s using Streamable HTTP and OAuth (guide: https://hyunseob.github.io/droidpod/agent-setup.md). The MCP client must be on my tailnet. If there is no MCP connector menu or it fails, do not stop just because that menu is missing: check whether your shell or HTTP tool (such as curl or Python) can send HTTPS requests and save tokens privately in a workspace file (never in chat or logs), and if so use RFC 8628 Device Flow (register for urn:ietf:params:oauth:grant-type:device_code, request droidpod without a localhost callback, show the request code and verification link, poll for approval) to call MCP directly. Only if neither route works, guide me through connector settings and report which step failed. I will enter the pairing code only on the DroidPod consent page. Once authorized, call status and report any setup issues. If status succeeds and you support skills, offer to install the optional DroidPod skill (https://raw.githubusercontent.com/HyunSeob/droidpod/main/SKILL.md) once. Install it only with my explicit consent.</string>
-    <string name="prompt_first">Call status to check my Android phone. If status succeeds and you support skills, offer to install the optional DroidPod skill (https://raw.githubusercontent.com/HyunSeob/droidpod/main/SKILL.md) once. Install it only with my explicit consent. Based on my goals, suggest three useful tasks you can do with it. Offer a Calculator demo. Wait for me to choose.</string>
+    <!-- Keep MCP tool names and OAuth protocol identifiers (RFC 8414, RFC 7591, RFC 8628, droidpod, status) untranslated. -->
+    <string name="prompt_setup_funnel">Connect to my own Android device running DroidPod at %1$s (MCP Streamable HTTP with OAuth 2.0). Use a built-in remote MCP connector if available. Otherwise, if your environment allows outbound HTTPS requests (such as curl or Python) and private local token storage (a workspace file never printed to chat or logs), connect directly via standard OAuth 2.0 Device Flow (RFC 8414 discovery at /.well-known/oauth-authorization-server, RFC 7591 registration for urn:ietf:params:oauth:grant-type:device_code with token_endpoint_auth_method none, RFC 8628 device authorization without a localhost callback — omit scope; pairing issues the single droidpod grant — keep all OAuth endpoints and verification links on the same HTTPS origin without following redirects when sending credentials, show the user_code and verification link, poll the token endpoint, and call MCP at /mcp). I will check the HTTPS origin and enter the pairing code privately on the DroidPod consent page. After either route succeeds, call status and report any setup issues. If neither route is permitted, tell me which step stopped and guide me through connector settings.</string>
+    <string name="prompt_setup_tailnet">Connect to my own Android device running DroidPod at %1$s (MCP Streamable HTTP with OAuth 2.0). The MCP client must be on my tailnet. Use a built-in remote MCP connector if available. Otherwise, if your environment allows outbound HTTPS requests (such as curl or Python) and private local token storage (a workspace file never printed to chat or logs), connect directly via standard OAuth 2.0 Device Flow (RFC 8414 discovery at /.well-known/oauth-authorization-server, RFC 7591 registration for urn:ietf:params:oauth:grant-type:device_code with token_endpoint_auth_method none, RFC 8628 device authorization without a localhost callback — omit scope; pairing issues the single droidpod grant — keep all OAuth endpoints and verification links on the same HTTPS origin without following redirects when sending credentials, show the user_code and verification link, poll the token endpoint, and call MCP at /mcp). I will check the HTTPS origin and enter the pairing code privately on the DroidPod consent page. After either route succeeds, call status and report any setup issues. If neither route is permitted, tell me which step stopped and guide me through connector settings.</string>
+    <string name="prompt_first">Call status to check my Android phone. Based on my goals, suggest three useful tasks you can do with it. Offer a Calculator demo. Wait for me to choose.</string>
 
     <!-- Home Access & Protection Card -->
     <string name="access_card_title">Access &amp; Protection</string>
@@ -353,7 +353,7 @@
     <string name="notice_bg_kill_generic">Android stopped DroidPod in the background earlier. Check battery and autostart settings.</string>
 
     <string name="legacy_screenshot_title">Screenshots (Android 10 and older)</string>
-    <string name="legacy_screenshot_desc">This Android version needs your permission before DroidPod can take screenshots for a paired agent. Nothing is captured until a screenshot is requested, and pausing or revoking access turns this off.</string>
+    <string name="legacy_screenshot_desc">This Android version needs your permission before DroidPod can take screenshots for a paired agent, or for you in Take Control. Nothing is captured until a screenshot is requested, and pausing or revoking access turns this off. It does not turn on continuous video, which is a separate choice below.</string>
     <string name="legacy_screenshot_enable">Enable screenshots</string>
     <string name="legacy_screenshot_enabled">Screenshots enabled</string>
     <string name="legacy_screenshot_waiting">Waiting for permission…</string>
@@ -362,6 +362,12 @@
     <string name="legacy_capture_text">Screenshots for your paired agent are enabled</string>
     <string name="toast_legacy_screenshot_on">Screenshots enabled.</string>
     <string name="toast_legacy_screenshot_off">Screenshots were not enabled.</string>
+    <string name="take_video_title">Smooth video in Take Control</string>
+    <string name="take_video_desc">Sends the screen as video while you watch or control the phone from a browser, instead of about three pictures a second. Agents never receive it. Android shows a screen sharing indicator while this is on. Pausing, revoking access or restarting turns it off.</string>
+    <string name="take_video_legacy_desc">Sends the screen as continuous video to your own signed-in browser while you watch or control the phone in Take Control, instead of single pictures. It uses the screenshot permission above, so enable screenshots first. It stays off until you turn it on here. Agents never receive the video. Pausing, revoking access or restarting turns it off.</string>
+    <string name="take_video_on">Turn on</string>
+    <string name="take_video_off">Turn off</string>
+    <string name="take_video_notification">Take Control can send smooth video</string>
 
     <!-- Heads-up Alert Notifications -->
     <string name="alert_key_expired_title">Tailscale key expired</string>
@@ -513,7 +519,7 @@
     <string name="diag_copy">Copy diagnostics</string>
     <string name="diag_check">Check Public Funnel</string>
     <string name="diag_checking">Checking…</string>
-    <string name="diag_note">The check calls this phone’s own HTTPS service. It cannot confirm access from other networks or MCP sign-in. TLS counts include checks. Copy puts the report below on your clipboard. Nothing is sent automatically.</string>
+    <string name="diag_note">The check calls this phone’s own HTTPS service through each public Funnel address. It cannot confirm access from other networks or MCP sign-in. TLS counts include checks. Copy puts the report below on your clipboard. Nothing is sent automatically.</string>
     <string name="diag_private">Public checks are off in Tailnet Only. Copy puts the report below on your clipboard. Nothing is sent automatically.</string>
     <string name="diag_local">%1$s · Paused %2$s\nService running %3$s\ntsfunnel started %4$s\nRPC listening %5$s · Last RPC %6$s</string>
     <string name="diag_rpc_slow">Last slow RPC · %1$s · %2$s · %3$d ms · phase %4$s · root unavailable %5$d · over budget %6$d total</string>
@@ -558,6 +564,7 @@
     <string name="diag_crash">Crash</string>
     <string name="diag_anr">App not responding</string>
     <string name="diag_success">HTTPS responded on this phone</string>
+    <string name="diag_partial">Partial Funnel outage · This phone answered through some Tailscale ingress endpoints but not others</string>
     <string name="diag_dns">DNS lookup failed</string>
     <string name="diag_tcp">TCP connection failed or address not public</string>
     <string name="diag_tls">TLS handshake failed</string>
@@ -570,6 +577,8 @@
     <string name="diag_expired">Key expired</string>
     <string name="diag_login">Sign-in required</string>
     <string name="diag_milestones">Since start · TCP %1$s · TLS %2$s</string>
+    <string name="diag_ingress">%1$s ingress · %2$d of %3$d responded · Failed at TCP %4$d, TLS %5$d, HTTP %6$d</string>
+    <string name="diag_ingress_unreachable">%1$s ingress · No TCP connection (%2$d tried) · Not counted as an outage</string>
     <string name="diag_control_lost">Local control failed</string>
     <string name="diag_control_back">Local control responded</string>
     <string name="diag_joined">Joined Tailscale</string>
@@ -582,22 +591,22 @@
 
     <!-- Managed Browser -->
     <string name="settings_browser_title">Managed Browser</string>
-    <string name="settings_browser_desc">Paired clients share this browser and its signed-in sites, one task at a time. It works with the screen off. Scripts previously run in an existing tab may still observe your input. Open a fresh tab before entering passwords or sensitive codes.</string>
+    <string name="settings_browser_desc">Only this space pauses. Agents in other spaces can read shared cookies while you sign in, even in Personal. Existing scripts can watch your input. Use a new tab for passwords. Pause stops all agents.</string>
     <string name="browser_show">Floating browser preview</string>
-    <string name="browser_show_desc">Watch agent tasks in a small window. Tap to open full screen or drag to move it.</string>
+    <string name="browser_show_desc">Watch the active space or a space waiting for you. Tap to open or drag to move.</string>
     <string name="browser_pip_expand">Open browser preview full screen</string>
-    <string name="browser_pip_hide">Hide preview for this task</string>
+    <string name="browser_pip_hide">Hide preview for this space</string>
     <string name="browser_app_name">DroidPod Browser</string>
     <string name="browser_disabled">Turn on the browser in DroidPod settings.</string>
     <string name="browser_open">Open browser</string>
     <string name="browser_wait">Waiting for you</string>
     <string name="browser_owner">Your turn</string>
-    <string name="browser_agents_held">Agents on hold</string>
+    <string name="browser_agents_held">Personal</string>
     <string name="browser_remote">Remote control active</string>
     <string name="browser_disconnected">Control disconnected</string>
     <string name="browser_take">Take control</string>
     <string name="browser_return">Return to agent</string>
-    <string name="browser_end">End task</string>
+    <string name="browser_end">End space</string>
     <string name="browser_close_view">Close viewer</string>
     <string name="browser_reset_zoom">Reset zoom</string>
     <string name="browser_show_keyboard">Show keyboard</string>
@@ -638,7 +647,16 @@
     <string name="browser_popups_blocked">Too many pop-ups. Try again in a few seconds.</string>
     <string name="browser_embedded">Embedded content on this page</string>
     <string name="browser_stop_dialogs">Stop dialogs from this page</string>
-    <string name="browser_memory_download">Blob and data URL downloads are not supported yet.</string>
+    <string name="browser_pick_date">Choose a date or time</string>
+    <string name="browser_pick_color">Choose a color</string>
+    <string name="browser_pick_invalid">Check the format, range and interval.</string>
+    <string name="browser_print">Print or save as PDF</string>
+    <string name="browser_capture_both">Allow this site to use the camera and microphone?</string>
+    <string name="browser_capture_camera">Allow this site to use the camera?</string>
+    <string name="browser_capture_mic">Allow this site to use the microphone?</string>
+    <string name="browser_capture_window">Leaving this tab stops capture and reloads the page when you return.</string>
+    <string name="browser_capture_retry">Grant Android access first, then try again on the site.</string>
+    <string name="browser_memory_download">This page cannot open this file link.</string>
     <string name="browser_invalid">Use an allowed HTTP or HTTPS address.</string>
     <string name="browser_resume">Open the browser to continue browsing.</string>
     <string name="browser_enabled_title">Let agents use the browser</string>
@@ -652,14 +670,14 @@
     <string name="browser_status_locked">The previous owner session is still on hold.</string>
     <string name="browser_status_agent">An agent is using it</string>
     <string name="browser_status_waiting">An agent waits for you to take over</string>
-    <string name="browser_status_owner">You have control. Agents are kept out of the phone too.</string>
-    <string name="browser_status_disconnected">Your viewer is disconnected. Agents are kept out of the phone until you come back or stop the browser.</string>
+    <string name="browser_status_owner">You have control of this space. Other spaces and the phone remain available.</string>
+    <string name="browser_status_disconnected">This space stays on hold until you return or end it.</string>
     <string name="browser_status_owner_tabs">The agent is done. Tabs you opened are still open.</string>
-    <string name="action_stop_browser">Stop</string>
+    <string name="action_stop_browser">Stop all</string>
     <string name="browser_data_title">Cookies and site data</string>
     <string name="browser_data_desc">What sites have stored, sign-ins included. Clearing it stops the browser first.</string>
     <string name="dialog_browser_stop_title">Stop the browser?</string>
-    <string name="dialog_browser_stop_message">This ends the task and closes every tab, including yours. Paired clients can start a new task. Site data stays on this phone.</string>
+    <string name="dialog_browser_stop_message">Close all spaces and tabs, including Personal? Saved sign-ins stay on this phone.</string>
     <string name="dialog_browser_clear_title">Clear the browser\'s data?</string>
     <string name="dialog_browser_clear_message">All its tabs close, and its cookies and site data are deleted. Agents then have to sign in to sites again.</string>
     <string name="toast_browser_stopped">The browser was stopped.</string>
@@ -669,4 +687,9 @@
     <string name="licenses_desc">The browser runs on Cefrium (LGPL-3.0-or-later), which includes CEF and Chromium (BSD-3-Clause).</string>
     <string name="activity_tool_help">Looked up how to use the tools</string>
     <string name="activity_tool_request_control">Asked you to take control</string>
+    <string name="file_access_title">Shared file access</string>
+    <string name="file_access_desc">All paired clients can read, upload, change and permanently delete files across shared storage and SD cards. Turn this on only if you trust every client. Android also requires storage permission.</string>
+    <string name="browser_spaces">Browser Spaces</string>
+    <string name="browser_personal">Personal</string>
+    <string name="browser_space_count">Agent spaces · %1$d</string>
 </resources>
